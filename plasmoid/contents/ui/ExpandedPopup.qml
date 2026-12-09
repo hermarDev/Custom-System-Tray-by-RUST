@@ -46,11 +46,23 @@ Item {
         anchors.margins: Kirigami.Units.largeSpacing
         spacing: Kirigami.Units.smallSpacing
 
-        Kirigami.Heading {
-            objectName: "batteryHeading"
-            level: 3
+        RowLayout {
             visible: popup.battery.available
-            text: qsTr("Battery %1%").arg(popup.battery.percentage)
+
+            Kirigami.Icon {
+                objectName: "batteryPopupIcon"
+                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                Layout.preferredHeight: Layout.preferredWidth
+                source: popup.battery.iconName
+                isMask: true
+                color: popup.battery.state === 1 ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+            }
+
+            Kirigami.Heading {
+                objectName: "batteryHeading"
+                level: 3
+                text: qsTr("Battery %1%").arg(popup.battery.percentage)
+            }
         }
 
         PlasmaComponents.Label {
@@ -347,6 +359,9 @@ Item {
 
         PlasmaComponents.Label {
             objectName: "emptyState"
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
             visible: !popup.battery.available && !popup.brightness.available && !popup.nightLight.available && !popup.powerProfile.available && vaultRows.count === 0
             text: qsTr("No controls available")
         }

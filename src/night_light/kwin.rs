@@ -9,6 +9,8 @@ use zbus::{
     proxy::CacheProperties,
 };
 
+use crate::service_owner::ServiceOwner;
+
 use super::{NightLightAdapter, Properties};
 
 const SERVICE: &str = "org.kde.KWin.NightLight";
@@ -16,7 +18,7 @@ const PATH: &str = "/org/kde/KWin/NightLight";
 
 pub(crate) struct KWinNightLight {
     connection: Connection,
-    owner_changes: MessageStream,
+    owner_changes: ServiceOwner,
     property_changes: MessageStream,
 }
 
@@ -29,15 +31,7 @@ impl KWinNightLight {
             .await?;
 
         // Subscribe before the first snapshot to catch service and property changes during startup.
-        let owner_rule = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender("org.freedesktop.DBus")?
-            .path("/org/freedesktop/DBus")?
-            .interface("org.freedesktop.DBus")?
-            .member("NameOwnerChanged")?
-            .add_arg(SERVICE)?
-            .build();
-        let owner_changes = MessageStream::for_match_rule(owner_rule, &connection, None).await?;
+        let owner_changes = ServiceOwner::watch(&connection, SERVICE).await?;
         let property_rule = MatchRule::builder()
             .msg_type(Type::Signal)
             .sender(SERVICE)?
@@ -55,40 +49,58 @@ impl KWinNightLight {
             property_changes,
         })
     }
+    async fn owner(&self) -> zbus::Result<Option<OwnedUniqueName>> {
+        let bus = DBusProxy::new(&self.connection).await?;
+        match bus.get_name_owner(SERVICE.try_into()?).await {
+            Ok(owner) => Ok(Some(owner)),
+            Err(zbus::fdo::Error::NameHasNoOwner(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
 }
 
 impl NightLightAdapter for KWinNightLight {
     type Owner = OwnedUniqueName;
 
     async fn snapshot(&mut self) -> zbus::Result<Option<(Self::Owner, Properties)>> {
-        let bus = DBusProxy::new(&self.connection).await?;
-        let owner = match bus.get_name_owner(SERVICE.try_into()?).await {
-            Ok(owner) => owner,
-            Err(zbus::fdo::Error::NameHasNoOwner(_)) => return Ok(None),
-            Err(error) => return Err(error.into()),
+        let Some(owner) = self.owner().await? else {
+            return Ok(None);
         };
-        let properties = PropertiesProxy::builder(&self.connection)
+        let proxy = PropertiesProxy::builder(&self.connection)
             .destination(owner.clone())?
             .path(PATH)?
             .cache_properties(CacheProperties::No)
             .build()
-            .await?
-            .get_all(SERVICE.try_into()?)
             .await?;
-        Ok(Some((owner, properties)))
+        let properties = self
+            .owner_changes
+            .while_owned(owner.as_str(), proxy.get_all(SERVICE.try_into()?))
+            .await
+            .transpose()?;
+        Ok(properties.map(|properties| (owner, properties)))
     }
 
     async fn changed(&mut self) -> bool {
         tokio::select! {
-            change = self.owner_changes.next() => matches!(change, Some(Ok(_))),
+            changed = self.owner_changes.changed() => changed,
             change = self.property_changes.next() => matches!(change, Some(Ok(_))),
         }
     }
 
     async fn inhibit(&mut self, owner: &Self::Owner) -> Option<u32> {
-        self.connection
-            .call_method(Some(owner.clone()), PATH, Some(SERVICE), "inhibit", &())
-            .await
+        // On loss, disconnect and let KWin release any cookie it granted mid-call.
+        self.owner_changes
+            .while_owned(
+                owner.as_str(),
+                self.connection.call_method(
+                    Some(owner.clone()),
+                    PATH,
+                    Some(SERVICE),
+                    "inhibit",
+                    &(),
+                ),
+            )
+            .await?
             .ok()?
             .body()
             .deserialize()
@@ -96,24 +108,25 @@ impl NightLightAdapter for KWinNightLight {
     }
 
     async fn uninhibit(&mut self, owner: &Self::Owner, cookie: u32) -> bool {
-        let reply = self
-            .connection
-            .call_method(
-                Some(owner.clone()),
-                PATH,
-                Some(SERVICE),
-                "uninhibit",
-                &(cookie,),
-            )
-            .await;
-        match reply {
-            Ok(_) => true,
-            Err(zbus::Error::MethodError(name, _, _)) => matches!(
-                name.as_str(),
-                "org.freedesktop.DBus.Error.NameHasNoOwner"
-                    | "org.freedesktop.DBus.Error.ServiceUnknown"
-            ),
-            Err(_) => false,
+        if self.owner().await.ok().flatten().as_ref() != Some(owner) {
+            // Disconnect so the former owner drops any remaining cookie for this sender.
+            return false;
         }
+        let arguments = (cookie,);
+        matches!(
+            self.owner_changes
+                .while_owned(
+                    owner.as_str(),
+                    self.connection.call_method(
+                        Some(owner.clone()),
+                        PATH,
+                        Some(SERVICE),
+                        "uninhibit",
+                        &arguments,
+                    ),
+                )
+                .await,
+            Some(Ok(_))
+        )
     }
 }

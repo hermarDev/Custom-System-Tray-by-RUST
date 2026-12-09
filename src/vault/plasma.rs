@@ -5,6 +5,8 @@ use zbus::{
     Connection, MatchRule, MessageStream, Proxy, connection, fdo::DBusProxy, message::Type,
 };
 
+use crate::service_owner::ServiceOwner;
+
 use super::{Vault, VaultAction, VaultRequest, VaultService, VaultState, Vaults};
 
 const SERVICE: &str = "org.kde.kded6";
@@ -17,7 +19,7 @@ type VaultInfo = (String, String, String, u16, String, Vec<String>, bool);
 
 pub(crate) struct PlasmaVault {
     connection: Connection,
-    owner_changes: MessageStream,
+    owner_changes: ServiceOwner,
     vault_changes: MessageStream,
     vault: Option<Proxy<'static>>,
 }
@@ -30,15 +32,7 @@ impl PlasmaVault {
             .await?;
 
         // Subscribe before fetching state so a change during hydration triggers another snapshot.
-        let owner_rule = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender("org.freedesktop.DBus")?
-            .path("/org/freedesktop/DBus")?
-            .interface("org.freedesktop.DBus")?
-            .member("NameOwnerChanged")?
-            .add_arg(SERVICE)?
-            .build();
-        let owner_changes = MessageStream::for_match_rule(owner_rule, &connection, None).await?;
+        let owner_changes = ServiceOwner::watch(&connection, SERVICE).await?;
         let vault_rule = MatchRule::builder()
             .msg_type(Type::Signal)
             .sender(SERVICE)?
@@ -62,11 +56,17 @@ impl VaultService for PlasmaVault {
         let bus = DBusProxy::new(&self.connection).await.ok()?;
         let owner = bus.get_name_owner(SERVICE.try_into().ok()?).await.ok()?;
         // Read and act on a single KDED owner, even if it is replaced mid-call.
-        let proxy = Proxy::new_owned(self.connection.clone(), owner, PATH, INTERFACE)
+        let proxy = Proxy::new_owned(self.connection.clone(), owner.clone(), PATH, INTERFACE)
             .await
             .ok()?;
-        let devices: Vec<VaultInfo> = proxy.call("availableDevices", &()).await.ok()?;
-        let has_open_vaults = proxy.call("hasOpenVaults", &()).await.ok()?;
+        let (devices, has_open_vaults) = self
+            .owner_changes
+            .while_owned(owner.as_str(), async {
+                let devices: Vec<VaultInfo> = proxy.call("availableDevices", &()).await.ok()?;
+                let has_open_vaults = proxy.call("hasOpenVaults", &()).await.ok()?;
+                Some((devices, has_open_vaults))
+            })
+            .await??;
         self.vault = Some(proxy);
 
         let entries = devices
@@ -90,12 +90,12 @@ impl VaultService for PlasmaVault {
     async fn changed(&mut self) -> bool {
         // The interface exports vaultAdded, vaultChanged, vaultRemoved and hasOpenVaultsChanged.
         tokio::select! {
-            change = self.owner_changes.next() => matches!(change, Some(Ok(_))),
+            changed = self.owner_changes.changed() => changed,
             change = self.vault_changes.next() => matches!(change, Some(Ok(_))),
         }
     }
 
-    async fn perform(&self, request: VaultRequest) {
+    async fn perform(&mut self, request: VaultRequest) {
         let Some(vault) = &self.vault else {
             return;
         };
@@ -104,6 +104,10 @@ impl VaultService for PlasmaVault {
             VaultAction::Close => "closeVault",
             VaultAction::OpenInFileManager => "openVaultInFileManager",
         };
-        let _: zbus::Result<()> = vault.call(method, &(request.device,)).await;
+        let arguments = (request.device,);
+        let _: Option<zbus::Result<()>> = self
+            .owner_changes
+            .while_owned(vault.destination().as_str(), vault.call(method, &arguments))
+            .await;
     }
 }

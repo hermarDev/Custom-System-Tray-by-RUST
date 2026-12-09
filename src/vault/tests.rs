@@ -28,7 +28,7 @@ impl VaultService for FakeVaultService {
         true
     }
 
-    async fn perform(&self, request: VaultRequest) {
+    async fn perform(&mut self, request: VaultRequest) {
         self.actions.send(request).unwrap();
     }
 }

@@ -24,9 +24,9 @@ ctest --test-dir build --output-on-failure
 ```
 
 Cargo tests use fake UPower, PowerDevil, KWin Night Light, Power Profiles,
-and Plasma Vault adapters. CTest runs the offscreen
-QML behavior tests and loads the compiled `dev.hermar.customtray` module in a
-second test.
+and Plasma Vault adapters. CTest checks the QML views and compiled
+`dev.hermar.customtray` module offscreen. It also uses Qt DBus and
+`dbus-run-session` to exercise service re-attachment on a private bus.
 
 ## Install for your user
 
@@ -41,3 +41,5 @@ widget picker. The drop-in keeps any existing `QML_IMPORT_PATH` entries.
 
 For packaging, use `cmake --install build --prefix <prefix>` or stage with
 `DESTDIR`. This installs the plasmoid and QML module under that prefix.
+To stage the user-local layout including the session drop-in, set `DESTDIR`
+when running the `install-local` target.

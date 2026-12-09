@@ -9,6 +9,8 @@ use zbus::{
     zvariant::Value,
 };
 
+use crate::service_owner::ServiceOwner;
+
 use super::{PowerProfiles, Profile, Properties};
 
 const SERVICE: &str = "org.freedesktop.UPower.PowerProfiles";
@@ -16,7 +18,7 @@ const PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
 
 pub(crate) struct PowerProfilesDaemon {
     connection: Connection,
-    owner_changes: MessageStream,
+    owner_changes: ServiceOwner,
     property_changes: MessageStream,
     properties: Option<PropertiesProxy<'static>>,
 }
@@ -28,14 +30,7 @@ impl PowerProfilesDaemon {
             .build()
             .await?;
 
-        let owner_rule = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender("org.freedesktop.DBus")?
-            .path("/org/freedesktop/DBus")?
-            .interface("org.freedesktop.DBus")?
-            .member("NameOwnerChanged")?
-            .add_arg(SERVICE)?
-            .build();
+        let owner_changes = ServiceOwner::watch(&connection, SERVICE).await?;
         let property_rule = MatchRule::builder()
             .msg_type(Type::Signal)
             .sender(SERVICE)?
@@ -46,7 +41,6 @@ impl PowerProfilesDaemon {
             .build();
 
         // Subscribe before GetAll so a daemon appearing during startup is observed.
-        let owner_changes = MessageStream::for_match_rule(owner_rule, &connection, None).await?;
         let property_changes =
             MessageStream::for_match_rule(property_rule, &connection, None).await?;
         Ok(Self {
@@ -64,7 +58,7 @@ impl PowerProfiles for PowerProfilesDaemon {
         let bus = DBusProxy::new(&self.connection).await.ok()?;
         let owner = bus.get_name_owner(SERVICE.try_into().ok()?).await.ok()?;
         let proxy = PropertiesProxy::builder(&self.connection)
-            .destination(owner)
+            .destination(owner.clone())
             .ok()?
             .path(PATH)
             .ok()?
@@ -74,26 +68,32 @@ impl PowerProfiles for PowerProfilesDaemon {
             .ok()?;
 
         // Refresh invalidated properties, and pin commands to the daemon we read.
-        let properties = proxy.get_all(SERVICE.try_into().ok()?).await.ok()?;
+        let properties = self
+            .owner_changes
+            .while_owned(owner.as_str(), proxy.get_all(SERVICE.try_into().ok()?))
+            .await?
+            .ok()?;
         self.properties = Some(proxy);
         Some(properties)
     }
 
     async fn changed(&mut self) -> bool {
         tokio::select! {
-            change = self.owner_changes.next() => matches!(change, Some(Ok(_))),
+            changed = self.owner_changes.changed() => changed,
             change = self.property_changes.next() => matches!(change, Some(Ok(_))),
         }
     }
 
     async fn set_active_profile(&mut self, profile: Profile) {
         if let Some(proxy) = &self.properties {
-            let _ = proxy
-                .set(
-                    SERVICE.try_into().expect("valid Power Profiles interface"),
-                    "ActiveProfile",
-                    Value::from(profile.name()),
-                )
+            let request = proxy.set(
+                SERVICE.try_into().expect("valid Power Profiles interface"),
+                "ActiveProfile",
+                Value::from(profile.name()),
+            );
+            let _ = self
+                .owner_changes
+                .while_owned(proxy.inner().destination().as_str(), request)
                 .await;
         }
     }

@@ -62,8 +62,12 @@ pub(crate) fn background() -> Option<&'static Background> {
                     if let Ok(service) = PowerProfilesDaemon::connect().await {
                         // A request from a disconnected daemon should not carry over.
                         profile_commands.mark_unchanged();
-                        watch_power_profiles(service, profile_status.clone(), &mut profile_commands)
-                            .await;
+                        watch_power_profiles(
+                            service,
+                            profile_status.clone(),
+                            &mut profile_commands,
+                        )
+                        .await;
                     }
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
@@ -98,11 +102,9 @@ pub(crate) async fn watch_kwin(
     status: watch::Sender<NightLight>,
 ) {
     while !commands.is_closed() {
-        if let Ok(kwin) = KWinNightLight::connect().await {
-            watch_night_light(kwin, &mut commands, &status).await;
-        }
-        if !commands.is_closed() {
-            tokio::time::sleep(Duration::from_secs(2)).await;
+        match KWinNightLight::connect().await {
+            Ok(kwin) => watch_night_light(kwin, &mut commands, &status).await,
+            Err(_) => tokio::time::sleep(Duration::from_secs(2)).await,
         }
     }
 }

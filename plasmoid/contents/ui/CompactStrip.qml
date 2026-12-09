@@ -88,8 +88,9 @@ PlasmaComponents.ToolButton {
             Layout.maximumHeight: Layout.preferredHeight
             source: strip.battery.available ? strip.battery.iconName : "brightness-high-symbolic"
             isMask: true
-            color: strip.battery.available && strip.battery.state === 1
-                ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+            readonly property bool highlighted: strip.battery.available ? strip.battery.state === 1
+                : strip.brightness.available && strip.brightness.displays.some(display => display.brightness > 0)
+            color: highlighted ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
         }
 
         PlasmaComponents.Label {

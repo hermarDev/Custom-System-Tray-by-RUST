@@ -18,6 +18,8 @@ mod power_profile;
 mod power_profile_controller;
 #[cfg(feature = "qt-plugin")]
 mod runtime;
+#[cfg(feature = "qt-plugin")]
+mod service_owner;
 #[cfg(any(feature = "qt-plugin", test))]
 mod vault;
 #[cfg(feature = "qt-plugin")]

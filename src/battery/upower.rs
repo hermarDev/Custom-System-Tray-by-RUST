@@ -8,6 +8,8 @@ use zbus::{
     proxy::CacheProperties,
 };
 
+use crate::service_owner::ServiceOwner;
+
 use super::{DisplayDevice, Properties};
 
 const SERVICE: &str = "org.freedesktop.UPower";
@@ -16,7 +18,7 @@ const DEVICE_INTERFACE: &str = "org.freedesktop.UPower.Device";
 
 pub(crate) struct UPower {
     connection: Connection,
-    owner_changes: MessageStream,
+    owner_changes: ServiceOwner,
     property_changes: MessageStream,
 }
 
@@ -28,15 +30,7 @@ impl UPower {
             .await?;
 
         // Subscribe before the first snapshot so startup cannot miss a change.
-        let owner_rule = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender("org.freedesktop.DBus")?
-            .path("/org/freedesktop/DBus")?
-            .interface("org.freedesktop.DBus")?
-            .member("NameOwnerChanged")?
-            .add_arg(SERVICE)?
-            .build();
-        let owner_changes = MessageStream::for_match_rule(owner_rule, &connection, None).await?;
+        let owner_changes = ServiceOwner::watch(&connection, SERVICE).await?;
         let property_rule = MatchRule::builder()
             .msg_type(Type::Signal)
             .sender(SERVICE)?
@@ -61,7 +55,7 @@ impl DisplayDevice for UPower {
         let bus = DBusProxy::new(&self.connection).await.ok()?;
         let owner = bus.get_name_owner(SERVICE.try_into().ok()?).await.ok()?;
         let device = PropertiesProxy::builder(&self.connection)
-            .destination(owner)
+            .destination(owner.clone())
             .ok()?
             .path(DEVICE_PATH)
             .ok()?
@@ -71,12 +65,18 @@ impl DisplayDevice for UPower {
             .ok()?;
 
         // An uncached GetAll also resolves invalidated properties as one snapshot.
-        device.get_all(DEVICE_INTERFACE.try_into().ok()?).await.ok()
+        self.owner_changes
+            .while_owned(
+                owner.as_str(),
+                device.get_all(DEVICE_INTERFACE.try_into().ok()?),
+            )
+            .await?
+            .ok()
     }
 
     async fn changed(&mut self) -> bool {
         tokio::select! {
-            change = self.owner_changes.next() => matches!(change, Some(Ok(_))),
+            changed = self.owner_changes.changed() => changed,
             change = self.property_changes.next() => matches!(change, Some(Ok(_))),
         }
     }

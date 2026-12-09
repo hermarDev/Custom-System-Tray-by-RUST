@@ -1,7 +1,3 @@
-if(NOT "$ENV{DESTDIR}" STREQUAL "")
-    message(FATAL_ERROR "Use cmake --install for staged packaging.")
-endif()
-
 set(config_home "$ENV{XDG_CONFIG_HOME}")
 if(NOT IS_ABSOLUTE "${config_home}")
     set(config_home "$ENV{HOME}/.config")

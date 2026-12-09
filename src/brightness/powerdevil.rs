@@ -9,6 +9,8 @@ use zbus::{
     proxy::CacheProperties,
 };
 
+use crate::service_owner::ServiceOwner;
+
 use super::{Display, ScreenBrightness};
 
 const SERVICE: &str = "org.kde.ScreenBrightness";
@@ -18,7 +20,7 @@ const SUPPRESS_INDICATOR: u32 = 1;
 
 pub(crate) struct PowerDevil {
     connection: Connection,
-    owner_changes: MessageStream,
+    owner_changes: ServiceOwner,
     manager_signals: MessageStream,
 }
 
@@ -30,15 +32,7 @@ impl PowerDevil {
             .await?;
 
         // Subscribe before reading the first snapshot, including when PowerDevil is absent.
-        let owner_rule = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender("org.freedesktop.DBus")?
-            .path("/org/freedesktop/DBus")?
-            .interface("org.freedesktop.DBus")?
-            .member("NameOwnerChanged")?
-            .add_arg(SERVICE)?
-            .build();
-        let owner_changes = MessageStream::for_match_rule(owner_rule, &connection, None).await?;
+        let owner_changes = ServiceOwner::watch(&connection, SERVICE).await?;
         let manager_rule = MatchRule::builder()
             .msg_type(Type::Signal)
             .sender(SERVICE)?
@@ -54,11 +48,11 @@ impl PowerDevil {
     }
 
     async fn properties(
-        &self,
+        connection: &Connection,
         owner: &UniqueName<'_>,
         path: String,
-    ) -> Option<PropertiesProxy<'_>> {
-        PropertiesProxy::builder(&self.connection)
+    ) -> Option<PropertiesProxy<'static>> {
+        PropertiesProxy::builder(connection)
             .destination(owner.to_owned())
             .ok()?
             .path(path)
@@ -69,8 +63,12 @@ impl PowerDevil {
             .ok()
     }
 
-    async fn read_display(&self, owner: &UniqueName<'_>, name: &str) -> Option<Display> {
-        let proxy = self.properties(owner, display_path(name)?).await?;
+    async fn read_display(
+        connection: &Connection,
+        owner: &UniqueName<'_>,
+        name: &str,
+    ) -> Option<Display> {
+        let proxy = Self::properties(connection, owner, display_path(name)?).await?;
         let properties = proxy
             .get_all(DISPLAY_INTERFACE.try_into().ok()?)
             .await
@@ -85,52 +83,66 @@ impl PowerDevil {
         })
     }
 
-    async fn display_names(&self) -> Option<(UniqueName<'static>, Vec<String>)> {
+    async fn owner(&self) -> Option<UniqueName<'static>> {
         let bus = DBusProxy::new(&self.connection).await.ok()?;
         let owner = bus
             .get_name_owner(SERVICE.try_into().ok()?)
             .await
             .ok()?
             .into_inner();
-        let manager = self.properties(&owner, MANAGER_PATH.into()).await?;
+        Some(owner)
+    }
+
+    async fn read_displays(
+        connection: &Connection,
+        owner: &UniqueName<'_>,
+    ) -> Option<Vec<Display>> {
+        let manager = Self::properties(connection, owner, MANAGER_PATH.into()).await?;
         let names = manager
             .get(SERVICE.try_into().ok()?, "DisplaysDBusNames")
             .await
             .ok()?;
-        Some((owner, Vec::try_from(names).ok()?))
+        let mut displays = Vec::new();
+        for name in Vec::<String>::try_from(names).ok()? {
+            displays.extend(Self::read_display(connection, owner, &name).await);
+        }
+        Some(displays)
     }
 
-    async fn write_display(&self, id: &str, brightness: i32, flags: u32) -> Option<()> {
-        let (owner, name) = id.split_once('/')?;
-        let owner = UniqueName::try_from(owner).ok()?;
-        let proxy = Proxy::new(
-            &self.connection,
-            owner,
-            display_path(name)?,
-            DISPLAY_INTERFACE,
-        )
-        .await
-        .ok()?;
+    async fn write_display(
+        connection: &Connection,
+        owner: UniqueName<'_>,
+        name: &str,
+        brightness: i32,
+        flags: u32,
+    ) -> Option<()> {
+        let proxy = Proxy::new(connection, owner, display_path(name)?, DISPLAY_INTERFACE)
+            .await
+            .ok()?;
         proxy.call("SetBrightness", &(brightness, flags)).await.ok()
     }
 }
 
 impl ScreenBrightness for PowerDevil {
     async fn snapshot(&mut self) -> Vec<Display> {
-        let mut displays = Vec::new();
-        if let Some((owner, names)) = self.display_names().await {
-            for name in names {
-                displays.extend(self.read_display(&owner, &name).await);
-            }
-        }
-        displays
+        let Some(owner) = self.owner().await else {
+            return Vec::new();
+        };
+        self.owner_changes
+            .while_owned(
+                owner.as_str(),
+                Self::read_displays(&self.connection, &owner),
+            )
+            .await
+            .flatten()
+            .unwrap_or_default()
     }
 
     async fn changed(&mut self) -> bool {
         loop {
             tokio::select! {
                 biased;
-                change = self.owner_changes.next() => return matches!(change, Some(Ok(_))),
+                changed = self.owner_changes.changed() => return changed,
                 signal = self.manager_signals.next() => {
                     let Some(Ok(signal)) = signal else { return false };
                     let header = signal.header();
@@ -153,7 +165,20 @@ impl ScreenBrightness for PowerDevil {
         } else {
             SUPPRESS_INDICATOR
         };
-        self.write_display(id, brightness, flags).await.is_some()
+        let Some((owner, name)) = id.split_once('/') else {
+            return false;
+        };
+        let Ok(owner) = UniqueName::try_from(owner) else {
+            return false;
+        };
+        self.owner_changes
+            .while_owned(
+                owner.as_str(),
+                Self::write_display(&self.connection, owner.clone(), name, brightness, flags),
+            )
+            .await
+            .flatten()
+            .is_some()
     }
 }
 

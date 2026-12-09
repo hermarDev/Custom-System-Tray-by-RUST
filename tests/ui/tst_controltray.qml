@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import org.kde.kirigami as Kirigami
 import "../../plasmoid/contents/ui" as Tray
 
 Item {
@@ -131,6 +132,59 @@ Item {
             fakeVault.requests = []
             strip.expanded = false
             strip.vertical = false
+        }
+
+        function test_allSubsystemsShareActiveTintsAndRecoverFromEmpty() {
+            fakeBattery.state = 1
+            fakeBrightness.displays = [{ id: "panel", label: "Panel", brightness: 50, maximum: 100 }]
+            fakeNightLight.available = true
+            fakeNightLight.currentTemperature = 4200
+            fakePowerProfile.available = true
+            fakePowerProfile.activeProfile = "performance"
+            fakeVault.hasOpenVaults = true
+            fakeVault.entries = [{ name: "Work", device: "/work", opened: true, canToggle: true }]
+            mouseClick(strip)
+
+            const indicator = findChild(strip, "indicatorIcon")
+            const batteryIcon = findChild(popup, "batteryPopupIcon")
+            const brightnessIcon = findChild(popup, "brightnessHigh0")
+            const nightLight = findChild(strip, "nightLightIndicator")
+            const nightLightPopup = findChild(popup, "nightLightPopupIcon")
+            const performance = findChild(popup, "profile-performance")
+            const vault = findChild(popup, "vaultRows")
+            const vaultToggle = findChild(vault.itemAt(0), "vaultToggle")
+            const empty = findChild(popup, "emptyState")
+            verify(!empty.visible)
+            for (const icon of [indicator, batteryIcon, brightnessIcon, nightLight, nightLightPopup,
+                                findChild(strip, "powerProfileIcon"), findChild(strip, "vaultIndicator")]) {
+                verify(icon && icon.visible)
+                compare(icon.color, icon.Kirigami.Theme.highlightColor)
+            }
+            compare(performance.icon.color, performance.Kirigami.Theme.highlightColor)
+            compare(vaultToggle.icon.color, vaultToggle.Kirigami.Theme.highlightColor)
+
+            fakeBattery.state = 2
+            compare(indicator.color, indicator.Kirigami.Theme.textColor)
+            compare(batteryIcon.color, batteryIcon.Kirigami.Theme.textColor)
+            fakeBattery.available = false
+            compare(indicator.source, "brightness-high-symbolic")
+            compare(indicator.color, indicator.Kirigami.Theme.highlightColor)
+
+            fakeBrightness.displays = []
+            fakeNightLight.available = false
+            fakePowerProfile.available = false
+            fakeVault.available = false
+            verify(empty.visible)
+            tryVerify(() => popup.implicitHeight > empty.height && popup.implicitWidth >= empty.width)
+            verify(indicator.visible)
+            compare(indicator.color, indicator.Kirigami.Theme.textColor)
+            for (const item of [batteryIcon, nightLightPopup, performance,
+                                findChild(popup, "brightnessSection"), findChild(popup, "vaultScroll")])
+                verify(!item.visible)
+
+            fakeNightLight.available = true
+            verify(nightLightPopup.visible)
+            verify(!empty.visible)
         }
 
         function test_sliderCanReturnToTheLastReportedBrightnessBeforeAReply() {

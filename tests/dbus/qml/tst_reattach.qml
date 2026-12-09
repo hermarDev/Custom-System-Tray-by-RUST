@@ -1,0 +1,56 @@
+import QtQuick
+import QtTest
+import dev.hermar.customtray
+
+TestCase {
+    name: "ServiceReattachment"
+
+    BatteryController { id: battery }
+    BrightnessController { id: brightness }
+    NightLightController { id: nightLight }
+    PowerProfileController { id: powerProfile }
+    VaultController { id: vault }
+
+    function test_allSubsystemsReattachAfterTheirOwnersExit() {
+        const controllers = [battery, brightness, nightLight, powerProfile, vault]
+        for (const controller of controllers)
+            compare(controller.available, false)
+
+        console.info("Start first D-Bus owner")
+        for (const controller of controllers)
+            tryCompare(controller, "available", true)
+        compare(battery.percentage, 64)
+        compare(brightness.displays[0].brightness, 64)
+        compare(nightLight.currentTemperature, 4200)
+        compare(powerProfile.activeProfile, "balanced")
+        compare(vault.entries[0].name, "First vault")
+
+        // The fixture releases all five names once each controller has a pending call.
+        brightness.setBrightness(brightness.displays[0].id, 50)
+        nightLight.toggleInhibition()
+        powerProfile.requestProfile("performance")
+        vault.closeVault(vault.entries[0].device)
+        tryVerify(() => controllers.every(controller => !controller.available), 1500,
+                  "All controllers should hide while the first owner's calls are pending")
+        compare(brightness.displays.length, 0)
+        compare(vault.entries.length, 0)
+
+        console.info("Start replacement D-Bus owner")
+        tryVerify(() => controllers.every(controller => controller.available), 1500,
+                  "All controllers should hydrate from the replacement owner")
+        compare(battery.percentage, 82)
+        compare(brightness.displays[0].brightness, 82)
+        compare(nightLight.currentTemperature, 5200)
+        compare(nightLight.inhibitionHeld, false)
+        compare(powerProfile.activeProfile, "performance")
+        compare(vault.entries[0].name, "Replacement vault")
+
+        nightLight.toggleInhibition()
+        tryCompare(nightLight, "inhibitionHeld", true)
+        nightLight.toggleInhibition()
+        tryCompare(nightLight, "available", false, 1500)
+        compare(nightLight.inhibitionHeld, false)
+        for (const controller of [battery, brightness, powerProfile, vault])
+            verify(controller.available)
+    }
+}

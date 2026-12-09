@@ -51,11 +51,22 @@ add_custom_target(install-local
 
 include(CTest)
 if(BUILD_TESTING)
+    find_package(Qt6 6.3 REQUIRED COMPONENTS DBus)
+    find_program(DBUS_RUN_SESSION dbus-run-session REQUIRED)
+    add_executable(dbus-reattach-fixture tests/dbus/services.cpp)
+    target_link_libraries(dbus-reattach-fixture PRIVATE Qt6::Core Qt6::DBus)
+
     add_test(NAME control-tray-ui
         COMMAND Qt6::qmltestrunner -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/ui")
     add_test(NAME compiled-plugin-import
         COMMAND Qt6::qmltestrunner -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/import")
+    add_test(NAME dbus-reattachment
+        COMMAND "${DBUS_RUN_SESSION}" -- $<TARGET_FILE:dbus-reattach-fixture>
+            $<TARGET_FILE:Qt6::qmltestrunner> "${CMAKE_CURRENT_SOURCE_DIR}/tests/dbus/qml")
     set_tests_properties(control-tray-ui PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
     set_tests_properties(compiled-plugin-import PROPERTIES
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${qml_import_root}")
+    set_tests_properties(dbus-reattachment PROPERTIES
+        TIMEOUT 20
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QML_IMPORT_PATH=${qml_import_root}")
 endif()

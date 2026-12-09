@@ -71,6 +71,8 @@ pub(crate) async fn watch_night_light(
         next.inhibition_held = snapshot.is_some() && held.is_some();
         publish(status, next);
         tokio::select! {
+            biased;
+            changed = kwin.changed() => if !changed { break; },
             command = commands.recv() => {
                 if command.is_none() || commands.is_closed() {
                     break;
@@ -78,9 +80,10 @@ pub(crate) async fn watch_night_light(
                 let Some((owner, _)) = snapshot.filter(|_| next.available) else {
                     continue;
                 };
-                if let Some((holder, cookie)) = &held {
-                    if kwin.uninhibit(holder, *cookie).await {
-                        held = None;
+                if let Some((holder, cookie)) = held.take() {
+                    if !kwin.uninhibit(&holder, cookie).await {
+                        // Disconnect so KWin can release the cookie if the call failed.
+                        break;
                     }
                 } else if let Some(cookie) = kwin.inhibit(&owner).await {
                     held = Some((owner, cookie));
@@ -88,7 +91,6 @@ pub(crate) async fn watch_night_light(
                     break;
                 }
             },
-            changed = kwin.changed() => if !changed { break; },
             () = tokio::time::sleep(Duration::from_secs(2)), if retry_snapshot => {},
         }
     }

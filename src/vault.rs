@@ -43,7 +43,7 @@ pub(crate) struct VaultRequest {
 pub(crate) trait VaultService {
     async fn snapshot(&mut self) -> Option<Vaults>;
     async fn changed(&mut self) -> bool;
-    async fn perform(&self, request: VaultRequest);
+    async fn perform(&mut self, request: VaultRequest);
 }
 
 pub(crate) async fn watch_vaults(
