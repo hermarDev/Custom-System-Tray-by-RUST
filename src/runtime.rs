@@ -9,6 +9,7 @@ use tokio::{
 use crate::{
     audio::{AudioCommand, AudioState, pulse::PulseAudioBackend, run_audio_loop},
     battery::{Battery, upower::UPower, watch_battery},
+    bluetooth::{BluetoothCommand, BluetoothState, bluez::BlueZ, watch_bluetooth},
     brightness::{Command, Display, powerdevil::PowerDevil, watch_brightness},
     network::{NetworkCommand, NetworkStatus, networkmanager::NetworkManager, watch_network},
     night_light::{NightLight, kwin::KWinNightLight, watch_night_light},
@@ -21,6 +22,8 @@ pub(crate) struct Background {
     pub audio: watch::Receiver<AudioState>,
     pub audio_commands: mpsc::Sender<AudioCommand>,
     pub battery: watch::Receiver<Option<Battery>>,
+    pub bluetooth: watch::Receiver<Option<BluetoothState>>,
+    pub bluetooth_commands: mpsc::Sender<BluetoothCommand>,
     pub brightness: watch::Receiver<Vec<Display>>,
     pub brightness_commands: mpsc::Sender<Command>,
     pub network: watch::Receiver<Option<NetworkStatus>>,
@@ -105,6 +108,18 @@ pub(crate) fn background() -> Option<&'static Background> {
                 }
             });
 
+            let (bluetooth_status, bluetooth) = watch::channel(None);
+            let (bluetooth_commands, mut bt_commands) = mpsc::channel(16);
+            runtime.spawn(async move {
+                loop {
+                    if let Ok(service) = BlueZ::connect().await {
+                        while bt_commands.try_recv().is_ok() {}
+                        watch_bluetooth(service, bluetooth_status.clone(), &mut bt_commands).await;
+                    }
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            });
+
             let (network_status, network) = watch::channel(None);
             let (network_commands, mut net_cmds) = mpsc::channel(16);
             runtime.spawn(async move {
@@ -121,6 +136,8 @@ pub(crate) fn background() -> Option<&'static Background> {
                 audio,
                 audio_commands,
                 battery,
+                bluetooth,
+                bluetooth_commands,
                 brightness,
                 brightness_commands,
                 network,

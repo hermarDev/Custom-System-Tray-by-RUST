@@ -10,6 +10,7 @@ GridLayout {
 
     required property QtObject audio
     required property QtObject battery
+    required property QtObject bluetooth
     required property QtObject brightness
     required property QtObject nightLight
     required property QtObject powerProfile
@@ -147,6 +148,38 @@ GridLayout {
         objectName: "nightLightIndicator"
         nightLight: strip.nightLight
         visible: nightLight.available && (shiftingTemperature || nightLight.inhibited)
+    }
+
+    PlasmaComponents.ToolButton {
+        id: bluetoothButton
+        objectName: "bluetoothButton"
+        visible: strip.bluetooth.available
+        focusPolicy: Qt.TabFocus
+        padding: 0
+        leftPadding: strip.vertical ? 0 : Kirigami.Units.smallSpacing
+        rightPadding: leftPadding
+        Accessible.name: !strip.bluetooth.powered
+            ? qsTr("Bluetooth off")
+            : strip.bluetooth.connectedCount > 0
+                ? qsTr("Bluetooth, %1 connected").arg(strip.bluetooth.connectedCount)
+                : qsTr("Bluetooth on")
+        Accessible.checkable: true
+        Accessible.checked: strip.expanded && strip.activeSubView === "bluetooth"
+        onPressed: strip.capturePressState()
+        onClicked: strip.activateTarget("bluetooth")
+
+        contentItem: StripIcon {
+            objectName: "bluetoothIndicatorIcon"
+            source: strip.bluetooth.powered
+                ? (strip.bluetooth.connectedCount > 0
+                    ? "network-bluetooth-activated-symbolic"
+                    : "network-bluetooth-symbolic")
+                : "network-bluetooth-offline-symbolic"
+            fallback: "network-bluetooth-symbolic"
+            color: strip.bluetooth.powered && strip.bluetooth.connectedCount > 0
+                ? Kirigami.Theme.highlightColor
+                : (strip.bluetooth.powered ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor)
+        }
     }
 
     StripIcon {

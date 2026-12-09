@@ -101,6 +101,34 @@ Item {
     }
 
     QtObject {
+        id: fakeBluetooth
+        property bool available: false
+        property bool powered: false
+        property int connectedCount: 0
+        property var devices: []
+        property var powerCalls: []
+        property var connectCalls: []
+        property var disconnectCalls: []
+
+        function togglePower() {
+            setPowered(!powered)
+        }
+
+        function setPowered(value) {
+            powerCalls.push(value)
+            powered = value
+        }
+
+        function connectDevice(path) {
+            connectCalls.push(path)
+        }
+
+        function disconnectDevice(path) {
+            disconnectCalls.push(path)
+        }
+    }
+
+    QtObject {
         id: fakeBrightness
         property var displays: []
         readonly property bool available: displays.length > 0
@@ -206,6 +234,7 @@ Item {
         id: strip
         audio: fakeAudio
         battery: fakeBattery
+        bluetooth: fakeBluetooth
         brightness: fakeBrightness
         nightLight: fakeNightLight
         powerProfile: fakePowerProfile
@@ -221,6 +250,7 @@ Item {
         y: strip.height
         audio: fakeAudio
         battery: fakeBattery
+        bluetooth: fakeBluetooth
         brightness: fakeBrightness
         nightLight: fakeNightLight
         powerProfile: fakePowerProfile
@@ -262,6 +292,13 @@ Item {
             fakeBattery.stateLabel = "Discharging"
             fakeBattery.timeToEmpty = 5400
             fakeBattery.timeToFull = 0
+            fakeBluetooth.available = false
+            fakeBluetooth.powered = false
+            fakeBluetooth.connectedCount = 0
+            fakeBluetooth.devices = []
+            fakeBluetooth.powerCalls = []
+            fakeBluetooth.connectCalls = []
+            fakeBluetooth.disconnectCalls = []
             fakeBrightness.displays = []
             fakeBrightness.lastSet = null
             fakeBrightness.wheelSteps = []
@@ -866,6 +903,64 @@ Item {
             else
                 mouseClick(open)
             compare(fakeVault.requests, [["open", "/vault/29"]])
+        }
+
+        function test_bluetoothSplitTileSubViewAndStripIndicator() {
+            const stripButton = findChild(strip, "bluetoothButton")
+            verify(!stripButton.visible)
+
+            fakeBluetooth.available = true
+            fakeBluetooth.powered = true
+            fakeBluetooth.connectedCount = 1
+            fakeBluetooth.devices = [
+                { path: "/org/bluez/hci1/dev_11", name: "Headset", iconName: "audio-headset", connected: true, batteryPercentage: 85 },
+                { path: "/org/bluez/hci1/dev_22", name: "Mouse", iconName: "input-mouse", connected: false, batteryPercentage: -1 }
+            ]
+            verify(stripButton.visible)
+
+            // Strip indicator opens the Bluetooth Sub-View directly.
+            mouseClick(stripButton)
+            verify(strip.expanded)
+            compare(popup.activeSubView, "bluetooth")
+            const subView = findChild(popup, "bluetoothSubView")
+            verify(subView !== null)
+
+            const powerSwitch = findChild(subView, "bluetoothPowerSwitch")
+            verify(powerSwitch.checked)
+
+            const dev0 = findChild(subView, "bluetoothDevice-0")
+            const dev1 = findChild(subView, "bluetoothDevice-1")
+            compare(findChild(dev0, "deviceName").text, "Headset")
+            compare(findChild(dev0, "deviceStatus").text, "Connected · 85%")
+            compare(findChild(dev1, "deviceName").text, "Mouse")
+            compare(findChild(dev1, "deviceStatus").text, "Disconnected")
+
+            mouseClick(dev0)
+            mouseClick(dev1)
+            compare(fakeBluetooth.disconnectCalls, ["/org/bluez/hci1/dev_11"])
+            compare(fakeBluetooth.connectCalls, ["/org/bluez/hci1/dev_22"])
+
+            mouseClick(findChild(subView, "bluetoothSettingsButton"))
+            compare(settingsSpy.count, 1)
+            compare(settingsSpy.signalArguments[0][0], "kcm_bluetooth")
+
+            mouseClick(findChild(subView, "backButton"))
+            compare(popup.activeSubView, "")
+
+            // Home split tile: icon toggles power, label/chevron opens Sub-View.
+            const status = findChild(popup, "bluetoothStatus")
+            compare(status.text, "1 connected")
+
+            const powerButton = findChild(popup, "bluetoothPowerButton")
+            tryVerify(() => powerButton.visible && powerButton.width > 0 && powerButton.height > 0)
+            waitForRendering(powerButton)
+            mouseClick(powerButton)
+            compare(fakeBluetooth.powerCalls, [false])
+            compare(status.text, "Off")
+            compare(popup.activeSubView, "")
+
+            mouseClick(findChild(popup, "bluetoothSubViewButton"))
+            compare(popup.activeSubView, "bluetooth")
         }
 
         function test_networkStripRoutingSplitTileAndHotspot() {

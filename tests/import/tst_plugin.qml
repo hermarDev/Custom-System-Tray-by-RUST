@@ -13,6 +13,10 @@ TestCase {
         id: battery
     }
 
+    BluetoothController {
+        id: bluetooth
+    }
+
     BrightnessController {
         id: brightness
     }
@@ -71,6 +75,17 @@ TestCase {
         compare(typeof battery.timeToEmpty, "number")
         compare(typeof battery.timeToFull, "number")
         compare(typeof battery.iconName, "string")
+    }
+
+    function test_bluetoothControllerIsRegistered() {
+        compare(typeof bluetooth.available, "boolean")
+        compare(typeof bluetooth.powered, "boolean")
+        compare(typeof bluetooth.connectedCount, "number")
+        compare(typeof bluetooth.devices.length, "number")
+        compare(typeof bluetooth.togglePower, "function")
+        compare(typeof bluetooth.setPowered, "function")
+        compare(typeof bluetooth.connectDevice, "function")
+        compare(typeof bluetooth.disconnectDevice, "function")
     }
 
     function test_brightnessControllerIsRegistered() {

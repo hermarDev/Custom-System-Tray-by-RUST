@@ -28,6 +28,10 @@ PlasmoidItem {
         id: batteryController
     }
 
+    BluetoothController {
+        id: bluetoothController
+    }
+
     BrightnessController {
         id: brightnessController
     }
@@ -51,6 +55,7 @@ PlasmoidItem {
     compactRepresentation: CompactStrip {
         audio: audioController
         battery: batteryController
+        bluetooth: bluetoothController
         brightness: brightnessController
         nightLight: nightLightController
         powerProfile: powerProfileController
@@ -66,6 +71,7 @@ PlasmoidItem {
     fullRepresentation: ExpandedPopup {
         audio: audioController
         battery: batteryController
+        bluetooth: bluetoothController
         brightness: brightnessController
         nightLight: nightLightController
         powerProfile: powerProfileController
