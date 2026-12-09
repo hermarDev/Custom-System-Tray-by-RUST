@@ -1,0 +1,17 @@
+# Coding Standards
+
+Reviewed against diffs after implementation. Mechanical Rust/formatting checks belong in `./scripts/check.sh`; rules here cover repo-specific judgement calls.
+
+## D-Bus service lifecycle
+
+- Pair every D-Bus watcher's in-flight calls with `NameOwnerChanged` teardown (`service_owner`), clearing stale state immediately on owner loss and re-hydrating cleanly on replacement owners.
+- Release held external resources (such as **Night Light** inhibition cookies) both on explicit toggle and on owner loss or controller teardown.
+
+## QML theming and icons
+
+- Tint active states consistently with `Kirigami.Theme.highlightColor` across both **Compact Strip** and **Expanded Popup**.
+- Use verified Breeze `-symbolic` icon names via `Kirigami.Icon`, providing a verified Breeze fallback whenever a D-Bus-supplied icon name is empty or unavailable.
+
+## CMake install targets
+
+- Keep every install and `install-local` target `DESTDIR`-safe and prefix-clean so both staged packaging (`DESTDIR=... cmake --install ...`) and user-local installs succeed without unexpected side effects.

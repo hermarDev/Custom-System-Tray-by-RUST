@@ -11,3 +11,11 @@ Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `
 ### Domain docs
 
 Single-context layout (`GLOSSARY.md` and `docs/adr/` at the repo root). See `docs/agents/domain.md`.
+
+### Verification
+
+Run `./scripts/check.sh` after code changes (`cargo fmt`, `cargo test --locked`, `clippy` with and without `qt-plugin`, Ninja build, offscreen `ctest`).
+
+### Research
+
+Consult `docs/research/plasma-6-8-cxx-qt.md`, `docs/research/dbus-session-kde.md`, or `docs/research/dbus-system-power.md` before changing Plasma packaging, `cxx-qt` bindings, or D-Bus contracts.
