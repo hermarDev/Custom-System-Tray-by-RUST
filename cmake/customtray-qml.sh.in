@@ -1,0 +1,1 @@
+export QML_IMPORT_PATH='@local_qml_path_quoted@'"${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"

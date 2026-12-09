@@ -1,0 +1,24 @@
+#[cfg(feature = "qt-plugin")]
+fn main() {
+    use cxx_qt_build::{CxxQtBuilder, PluginType, QmlModule};
+
+    let builder = CxxQtBuilder::new_qml_module(
+        QmlModule::new("dev.hermar.customtray").plugin_type(PluginType::Dynamic),
+    )
+    .file("src/battery_controller.rs");
+
+    // SAFETY: Only rename moc's two C functions. Their signatures stay unchanged.
+    unsafe {
+        builder.cc_builder(|cc| {
+            cc.define("qt_plugin_instance", "customtray_plugin_instance");
+            cc.define(
+                "qt_plugin_query_metadata_v2",
+                "customtray_plugin_query_metadata",
+            );
+        })
+    }
+    .build();
+}
+
+#[cfg(not(feature = "qt-plugin"))]
+fn main() {}

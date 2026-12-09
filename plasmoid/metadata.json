@@ -1,0 +1,14 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "dev.hermar.customtray",
+        "Name": "Control Tray",
+        "Description": "Battery status and quick controls",
+        "Icon": "brightness-high-symbolic",
+        "Category": "System Information",
+        "Version": "0.1.0"
+    },
+    "X-Plasma-API": "declarativeappletscript",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-MainScript": "ui/main.qml"
+}

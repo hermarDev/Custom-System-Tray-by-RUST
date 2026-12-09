@@ -1,1 +1,36 @@
-# Custom-System-Tray-by-RUST
+# Control Tray
+
+Control Tray is a standalone Plasma 6 panel widget. The Compact Strip shows
+Battery charge on horizontal panels and a Battery icon on vertical panels.
+Left-click to open or close the Expanded Popup with charge state and time
+estimates. When Battery is unavailable, the strip shows a brightness icon.
+
+## Build and test
+
+Install Rust, CMake 3.26+, a C++ compiler, the host Qt 6 Core and QML development
+tools, and Plasma 6. Build with the same Qt installation that runs
+`plasmashell`. The target desktop uses Plasma 6.8.4 and Qt 6.11.2.
+
+```sh
+cargo test --locked
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+Cargo tests use a fake UPower adapter. CTest runs the offscreen QML behavior
+tests and loads the compiled `dev.hermar.customtray` module in a second test.
+
+## Install for your user
+
+```sh
+cmake --build build --target install-local
+```
+
+The default prefix is `~/.local`. The target also writes
+`plasma-workspace/env/customtray-qml.sh` under `$XDG_CONFIG_HOME` (default
+`~/.config`). Log out and back in, then add **Control Tray** from the Plasma
+widget picker. The drop-in keeps any existing `QML_IMPORT_PATH` entries.
+
+For packaging, use `cmake --install build --prefix <prefix>` or stage with
+`DESTDIR`. This installs the plasmoid and QML module under that prefix.
