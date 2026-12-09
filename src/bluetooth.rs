@@ -25,6 +25,7 @@ pub(crate) struct PairedDevice {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BluetoothState {
     pub powered: bool,
+    pub adapters: Vec<Adapter>,
     pub connected_count: usize,
     pub devices: Vec<PairedDevice>,
 }
@@ -66,6 +67,7 @@ impl BluetoothState {
         let connected_count = devices.iter().filter(|device| device.connected).count();
         Some(Self {
             powered,
+            adapters: snapshot.adapters.clone(),
             connected_count,
             devices,
         })
@@ -75,6 +77,7 @@ impl BluetoothState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum BluetoothCommand {
     SetPowered(bool),
+    SetAdapterPowered { path: String, powered: bool },
     Connect(String),
     Disconnect(String),
 }
@@ -137,6 +140,14 @@ pub(crate) async fn watch_bluetooth(
                             for adapter in &snap.adapters {
                                 service.set_adapter_powered(&adapter.path, powered).await;
                             }
+                        }
+                    }
+                    BluetoothCommand::SetAdapterPowered { path, powered } => {
+                        if snapshot
+                            .as_ref()
+                            .is_some_and(|snap| snap.adapters.iter().any(|a| a.path == path))
+                        {
+                            service.set_adapter_powered(&path, powered).await;
                         }
                     }
                     BluetoothCommand::Connect(path) => {

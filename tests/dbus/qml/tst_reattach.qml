@@ -12,9 +12,10 @@ TestCase {
     PowerProfileController { id: powerProfile }
     VaultController { id: vault }
     NetworkController { id: network }
+    AirplaneModeController { id: airplaneMode }
 
     function test_allSubsystemsReattachAfterTheirOwnersExit() {
-        const controllers = [battery, bluetooth, brightness, nightLight, powerProfile, vault, network]
+        const controllers = [battery, bluetooth, brightness, nightLight, powerProfile, vault, network, airplaneMode]
         for (const controller of controllers)
             compare(controller.available, false)
 
@@ -33,6 +34,7 @@ TestCase {
         compare(network.connected, true)
         compare(network.hasHotspotProfile, true)
         compare(network.accessPoints.length, 2)
+        compare(airplaneMode.active, false)
 
         // The fixture releases all seven names once each controller has a pending call.
         bluetooth.setPowered(false)
@@ -69,13 +71,25 @@ TestCase {
         compare(powerProfile.activeProfile, "performance")
         compare(vault.entries[0].name, "Replacement vault")
         compare(network.activeSsid, "ReplacementWifi")
+        compare(airplaneMode.active, false)
+
+        console.info("Allow replacement radio writes")
+        airplaneMode.toggle()
+        tryCompare(airplaneMode, "active", true, 1500)
+        compare(network.wifiEnabled, false)
+        compare(bluetooth.powered, false)
+
+        airplaneMode.toggle()
+        tryCompare(airplaneMode, "active", false, 1500)
+        compare(network.wifiEnabled, true)
+        compare(bluetooth.powered, true)
 
         nightLight.toggleInhibition()
         tryCompare(nightLight, "inhibitionHeld", true)
         nightLight.toggleInhibition()
         tryCompare(nightLight, "available", false, 1500)
         compare(nightLight.inhibitionHeld, false)
-        for (const controller of [battery, bluetooth, brightness, powerProfile, vault, network])
+        for (const controller of [battery, bluetooth, brightness, powerProfile, vault, network, airplaneMode])
             verify(controller.available)
     }
 }

@@ -1,4 +1,8 @@
 #[cfg(any(feature = "qt-plugin", test))]
+mod airplane_mode;
+#[cfg(feature = "qt-plugin")]
+mod airplane_mode_controller;
+#[cfg(any(feature = "qt-plugin", test))]
 mod audio;
 #[cfg(feature = "qt-plugin")]
 mod audio_controller;

@@ -67,6 +67,11 @@ public:
         }
     }
 
+    void enableReplacementRadioWrites()
+    {
+        allowReplacementRadioWrites = true;
+    }
+
     QString introspect(const QString &) const override { return {}; }
 
     bool handleMessage(const QDBusMessage &message, const QDBusConnection &connection) override
@@ -101,13 +106,22 @@ public:
                     {"ActiveProfileHolds", QVariant::fromValue(QList<QVariantMap>{})}
                 };
             } else if (path == "/org/freedesktop/NetworkManager") {
-                const QList<QDBusObjectPath> devices{QDBusObjectPath("/org/freedesktop/NetworkManager/Devices/3")};
+                QList<QDBusObjectPath> devices{QDBusObjectPath("/org/freedesktop/NetworkManager/Devices/3")};
+                if (replacement)
+                    devices.append(QDBusObjectPath("/org/freedesktop/NetworkManager/Devices/4"));
                 const QList<QDBusObjectPath> activeConns{QDBusObjectPath("/org/freedesktop/NetworkManager/ActiveConnection/5")};
                 result = QVariantMap{
-                    {"WirelessEnabled", true},
+                    {"WirelessEnabled", replacement ? nmWifiEnabled : true},
                     {"WirelessHardwareEnabled", true},
+                    {"WwanEnabled", replacement ? nmWwanEnabled : false},
+                    {"WwanHardwareEnabled", true},
                     {"Devices", QVariant::fromValue(devices)},
                     {"ActiveConnections", QVariant::fromValue(activeConns)}
+                };
+            } else if (path == "/org/freedesktop/NetworkManager/Devices/4") {
+                result = QVariantMap{
+                    {"DeviceType", 8u},
+                    {"State", 30u}
                 };
             } else if (path == "/org/freedesktop/NetworkManager/Devices/3") {
                 const QString ifaceArg = message.arguments().value(0).toString();
@@ -171,7 +185,7 @@ public:
                 });
             } else {
                 objects.insert(QDBusObjectPath("/org/bluez/hci2"), {
-                    {"org.bluez.Adapter1", QVariantMap{{"Powered", true}}}
+                    {"org.bluez.Adapter1", QVariantMap{{"Powered", btPowered}}}
                 });
                 InterfaceMap devIfaces{
                     {"org.bluez.Device1", QVariantMap{
@@ -230,13 +244,35 @@ public:
         } else if (replacement && member == "uninhibit" && path == "/org/kde/KWin/NightLight") {
             QTimer::singleShot(0, this, [this] { releaseService("org.kde.KWin.NightLight"); });
             return true;
+        } else if (replacement && allowReplacementRadioWrites && member == "Set" && interface == "org.freedesktop.DBus.Properties") {
+            const QString propIface = message.arguments().value(0).toString();
+            const QString propName = message.arguments().value(1).toString();
+            const bool val = message.arguments().value(2).value<QDBusVariant>().variant().toBool();
+            if (path == "/org/freedesktop/NetworkManager" && propIface == "org.freedesktop.NetworkManager") {
+                if (propName == "WirelessEnabled")
+                    nmWifiEnabled = val;
+                else if (propName == "WwanEnabled")
+                    nmWwanEnabled = val;
+                auto changed = QDBusMessage::createSignal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged");
+                changed << propIface << QVariantMap{{propName, val}} << QStringList{};
+                connection.send(changed);
+                return connection.send(message.createReply());
+            }
+            if (path == "/org/bluez/hci2" && propIface == "org.bluez.Adapter1" && propName == "Powered") {
+                btPowered = val;
+                auto changed = QDBusMessage::createSignal(path, "org.freedesktop.DBus.Properties", "PropertiesChanged");
+                changed << propIface << QVariantMap{{propName, val}} << QStringList{};
+                connection.send(changed);
+                return connection.send(message.createReply());
+            }
         }
-        if (replacement && ((member == "Set" && path == "/org/freedesktop/UPower/PowerProfiles")
-                            || (member == "Set" && path == "/org/freedesktop/NetworkManager")
-                            || (member == "DeactivateConnection" && path == "/org/freedesktop/NetworkManager")
-                            || (member == "closeVault" && path == "/modules/plasmavault")
-                            || (member == "Set" && path.startsWith("/org/bluez/"))
-                            || (member == "Disconnect" && path.startsWith("/org/bluez/")))) {
+        if (replacement && !allowReplacementRadioWrites
+            && ((member == "Set" && path == "/org/freedesktop/UPower/PowerProfiles")
+                || (member == "Set" && path == "/org/freedesktop/NetworkManager")
+                || (member == "DeactivateConnection" && path == "/org/freedesktop/NetworkManager")
+                || (member == "closeVault" && path == "/modules/plasmavault")
+                || (member == "Set" && path.startsWith("/org/bluez/"))
+                || (member == "Disconnect" && path.startsWith("/org/bluez/")))) {
             qFatal("Replacement owner received stale offline command: %s", qPrintable(member));
         }
 
@@ -291,6 +327,10 @@ private:
     QDBusConnection bus;
     bool replacement;
     bool replacementConnected = false;
+    bool allowReplacementRadioWrites = false;
+    bool nmWifiEnabled = true;
+    bool nmWwanEnabled = false;
+    bool btPowered = true;
     QSet<QString> pending;
 };
 
@@ -321,6 +361,8 @@ int main(int argc, char **argv)
                 first.start();
             if (line.contains("Start replacement D-Bus owner"))
                 replacement.start();
+            if (line.contains("Allow replacement radio writes"))
+                replacement.enableReplacementRadioWrites();
         }
     });
     QObject::connect(&qml, &QProcess::finished, &app, [&] {

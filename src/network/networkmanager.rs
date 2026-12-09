@@ -27,6 +27,7 @@ const CONNECTION_INTERFACE: &str = "org.freedesktop.NetworkManager.Settings.Conn
 const ACTIVE_CONNECTION_INTERFACE: &str = "org.freedesktop.NetworkManager.Connection.Active";
 
 const NM_DEVICE_TYPE_WIFI: u32 = 2;
+const NM_DEVICE_TYPE_MODEM: u32 = 8;
 
 type SettingsDict = HashMap<String, HashMap<String, OwnedValue>>;
 
@@ -64,6 +65,20 @@ impl NetworkManager {
             hotspot_profile_path: None,
         })
     }
+
+    async fn set_nm_bool(&mut self, owner: &str, property: &str, value: bool) {
+        if let Ok(builder) = PropertiesProxy::builder(&self.connection)
+            .destination(owner.to_owned())
+            .and_then(|b| b.path(NM_PATH))
+            && let Ok(proxy) = builder.cache_properties(CacheProperties::No).build().await
+            && let Ok(iface) = NM_INTERFACE.try_into()
+        {
+            let _ = self
+                .owner_changes
+                .while_owned(owner, proxy.set(iface, property, Value::from(value)))
+                .await;
+        }
+    }
 }
 
 async fn props_get_all(
@@ -88,23 +103,34 @@ async fn read_snapshot(connection: Connection, owner: String) -> Option<NetworkS
     let nm_props = props_get_all(&connection, &owner, NM_PATH, NM_INTERFACE).await?;
     let wifi_enabled = prop_bool(&nm_props, "WirelessEnabled").unwrap_or(false);
     let wifi_hardware_enabled = prop_bool(&nm_props, "WirelessHardwareEnabled").unwrap_or(false);
+    let wwan_enabled = prop_bool(&nm_props, "WwanEnabled").unwrap_or(false);
+    let wwan_hardware_enabled = prop_bool(&nm_props, "WwanHardwareEnabled").unwrap_or(true);
     let devices = prop_paths(&nm_props, "Devices");
     let active_connections = prop_paths(&nm_props, "ActiveConnections");
 
     let saved_profiles = read_saved_profiles(&connection, &owner).await;
 
     let mut wifi_device_path = None;
+    let mut has_wwan_device = false;
     let mut device_state = 0;
     let mut active_connection_path = None;
     let mut active_ap_path = None;
     let mut access_points = Vec::new();
 
     for dev_path in devices {
+        if wifi_device_path.is_some() && has_wwan_device {
+            break;
+        }
         let Some(dev_props) = props_get_all(&connection, &owner, &dev_path, DEVICE_INTERFACE).await
         else {
             continue;
         };
-        if prop_u32(&dev_props, "DeviceType") != Some(NM_DEVICE_TYPE_WIFI) {
+        let device_type = prop_u32(&dev_props, "DeviceType");
+        if device_type == Some(NM_DEVICE_TYPE_MODEM) {
+            has_wwan_device = true;
+            continue;
+        }
+        if device_type != Some(NM_DEVICE_TYPE_WIFI) || wifi_device_path.is_some() {
             continue;
         }
         wifi_device_path = Some(dev_path.clone());
@@ -117,7 +143,6 @@ async fn read_snapshot(connection: Connection, owner: String) -> Option<NetworkS
             active_ap_path = prop_path(&wireless_props, "ActiveAccessPoint");
         }
         access_points = read_access_points(&connection, &owner, &dev_path).await;
-        break;
     }
 
     let hotspot_profiles: Vec<&str> = saved_profiles
@@ -145,6 +170,9 @@ async fn read_snapshot(connection: Connection, owner: String) -> Option<NetworkS
     Some(NetworkSnapshot {
         wifi_enabled,
         wifi_hardware_enabled,
+        wwan_enabled,
+        wwan_hardware_enabled,
+        has_wwan_device,
         wifi_device_path,
         device_state,
         active_connection_path,
@@ -295,20 +323,10 @@ impl NetworkService for NetworkManager {
         };
         match command {
             NetworkCommand::SetWifiEnabled(enabled) => {
-                if let Ok(builder) = PropertiesProxy::builder(&self.connection)
-                    .destination(owner.clone())
-                    .and_then(|b| b.path(NM_PATH))
-                    && let Ok(proxy) = builder.cache_properties(CacheProperties::No).build().await
-                    && let Ok(iface) = NM_INTERFACE.try_into()
-                {
-                    let _ = self
-                        .owner_changes
-                        .while_owned(
-                            &owner,
-                            proxy.set(iface, "WirelessEnabled", Value::from(enabled)),
-                        )
-                        .await;
-                }
+                self.set_nm_bool(&owner, "WirelessEnabled", enabled).await;
+            }
+            NetworkCommand::SetWwanEnabled(enabled) => {
+                self.set_nm_bool(&owner, "WwanEnabled", enabled).await;
             }
             NetworkCommand::ConnectSaved {
                 profile_path,

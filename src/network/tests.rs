@@ -122,6 +122,7 @@ async fn groups_multi_bssid_aps_by_raw_ssid_matches_saved_profiles_and_sorts_act
             },
         ],
         active_hotspot_path: None,
+        ..Default::default()
     };
 
     let (service, _, _) = FakeNetwork::new(vec![Some(snapshot)]);
@@ -192,6 +193,7 @@ async fn dispatches_commands_and_clears_state_on_service_loss() {
             mode: "ap".into(),
         }],
         active_hotspot_path: None,
+        ..Default::default()
     };
     let (service, commands, changed) = FakeNetwork::new(vec![Some(initial), None]);
     let (tx, rx) = watch::channel(None);
@@ -239,6 +241,43 @@ async fn dispatches_commands_and_clears_state_on_service_loss() {
     changed.notify_one();
     tokio::time::sleep(Duration::from_millis(20)).await;
     assert!(rx.borrow().is_none());
+
+    task.abort();
+}
+
+#[tokio::test]
+async fn tracks_wwan_state_when_modem_present_and_dispatches_set_wwan_enabled() {
+    let initial = NetworkSnapshot {
+        wifi_enabled: false,
+        wifi_hardware_enabled: true,
+        wwan_enabled: true,
+        wwan_hardware_enabled: true,
+        has_wwan_device: true,
+        ..Default::default()
+    };
+    let (service, commands, _changed) = FakeNetwork::new(vec![Some(initial)]);
+    let (tx, rx) = watch::channel(None);
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(8);
+
+    let task = tokio::spawn(async move {
+        watch_network(service, tx, &mut cmd_rx).await;
+    });
+
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let status = rx.borrow().clone().expect("network status");
+    assert!(status.has_wwan_device);
+    assert!(status.wwan_enabled);
+    assert!(status.wwan_hardware_enabled);
+
+    cmd_tx
+        .send(NetworkCommand::SetWwanEnabled(false))
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(
+        commands.lock().unwrap().as_slice(),
+        &[NetworkCommand::SetWwanEnabled(false)]
+    );
 
     task.abort();
 }

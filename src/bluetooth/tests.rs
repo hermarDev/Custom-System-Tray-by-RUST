@@ -274,3 +274,45 @@ async fn hides_without_adapters_or_service_and_recovers_on_reattach() {
     wait_for_update(&mut observed).await;
     assert!(observed.borrow().is_none());
 }
+
+#[tokio::test]
+async fn exposes_per_adapter_power_and_targets_single_adapter() {
+    let initial = ManagedSnapshot {
+        adapters: vec![
+            Adapter {
+                path: "/org/bluez/hci1".into(),
+                powered: true,
+            },
+            Adapter {
+                path: "/org/bluez/hci2".into(),
+                powered: false,
+            },
+        ],
+        devices: Vec::new(),
+    };
+    let (_changes, cmds, mut observed, mut updates) = spawn_watcher(Some(initial));
+    wait_for_update(&mut observed).await;
+    let state = observed.borrow().clone().unwrap();
+    assert_eq!(
+        state.adapters,
+        vec![
+            Adapter {
+                path: "/org/bluez/hci1".into(),
+                powered: true,
+            },
+            Adapter {
+                path: "/org/bluez/hci2".into(),
+                powered: false,
+            },
+        ]
+    );
+
+    cmds.send(BluetoothCommand::SetAdapterPowered {
+        path: "/org/bluez/hci2".into(),
+        powered: true,
+    })
+    .await
+    .unwrap();
+    let update = updates.recv().await.unwrap();
+    assert_eq!(update, ("/org/bluez/hci2".into(), Some(true), None));
+}
