@@ -165,6 +165,20 @@ Item {
     }
 
     QtObject {
+        id: fakeDnd
+        property bool available: false
+        property bool inhibited: false
+        property bool manual: false
+        property int toggles: 0
+
+        function toggle() {
+            toggles += 1
+            manual = !manual
+            inhibited = manual
+        }
+    }
+
+    QtObject {
         id: fakePowerProfile
         property bool available: false
         property string activeProfile: "balanced"
@@ -253,6 +267,7 @@ Item {
         battery: fakeBattery
         bluetooth: fakeBluetooth
         brightness: fakeBrightness
+        dnd: fakeDnd
         nightLight: fakeNightLight
         powerProfile: fakePowerProfile
         vault: fakeVault
@@ -269,6 +284,7 @@ Item {
         battery: fakeBattery
         bluetooth: fakeBluetooth
         brightness: fakeBrightness
+        dnd: fakeDnd
         nightLight: fakeNightLight
         powerProfile: fakePowerProfile
         vault: fakeVault
@@ -327,6 +343,10 @@ Item {
             fakeNightLight.inhibited = false
             fakeNightLight.inhibitionHeld = false
             fakeNightLight.currentTemperature = 6500
+            fakeDnd.available = false
+            fakeDnd.inhibited = false
+            fakeDnd.manual = false
+            fakeDnd.toggles = 0
             fakePowerProfile.available = false
             fakePowerProfile.activeProfile = "balanced"
             fakePowerProfile.availableProfiles = ["power-saver", "balanced", "performance"]
@@ -1279,6 +1299,50 @@ Item {
             verify(findChild(subView, "streamRow1") === null)
             verify(findChild(subView, "streamRow0") !== null)
             verify(!findChild(subView, "streamSlider0").enabled)
+        }
+
+        function test_dndTileAndStripIndicator() {
+            const indicator = findChild(strip, "dndIndicator")
+            const tile = findChild(popup, "dndTile")
+            const statusLabel = findChild(popup, "dndStatus")
+            verify(indicator !== null)
+            verify(tile !== null)
+            verify(statusLabel !== null)
+
+            // Unavailable: both indicator and tile are hidden.
+            verify(!indicator.visible)
+            strip.expanded = true
+            verify(!tile.visible)
+
+            // Available and off: tile visible with "Off", indicator hidden.
+            fakeDnd.available = true
+            waitForRendering(tile)
+            verify(!indicator.visible)
+            verify(tile.visible)
+            verify(tile.width > 0 && tile.height > 0)
+            verify(!tile.checked)
+            compare(statusLabel.text, "Off")
+
+            // Click tile -> toggles manual DND on -> "On", checked, strip indicator visible.
+            mouseClick(tile)
+            compare(fakeDnd.toggles, 1)
+            verify(tile.checked)
+            compare(statusLabel.text, "On")
+            verify(indicator.visible)
+
+            // External/automatic inhibition (inhibited without manual) -> "Inhibited", checked, strip indicator visible.
+            fakeDnd.manual = false
+            fakeDnd.inhibited = true
+            wait(0)
+            verify(tile.checked)
+            compare(statusLabel.text, "Inhibited")
+            verify(indicator.visible)
+
+            // Unavailable while inhibited -> strip indicator and tile hide.
+            fakeDnd.available = false
+            wait(0)
+            verify(!indicator.visible)
+            verify(!tile.visible)
         }
     }
 }

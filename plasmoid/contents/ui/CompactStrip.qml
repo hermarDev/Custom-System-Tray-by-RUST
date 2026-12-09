@@ -12,6 +12,7 @@ GridLayout {
     required property QtObject battery
     required property QtObject bluetooth
     required property QtObject brightness
+    required property QtObject dnd
     required property QtObject nightLight
     required property QtObject powerProfile
     required property QtObject vault
@@ -143,6 +144,15 @@ GridLayout {
         }
     }
 
+    StripIcon {
+        id: dndIndicator
+        objectName: "dndIndicator"
+        visible: strip.dnd.available && strip.dnd.inhibited
+        source: "notifications-disabled-symbolic"
+        fallback: "notifications-symbolic"
+        color: Kirigami.Theme.highlightColor
+    }
+
     NightLightIcon {
         id: nightLightIcon
         objectName: "nightLightIndicator"
@@ -243,6 +253,8 @@ GridLayout {
 
         Accessible.name: {
             const parts = [batteryStatus]
+            if (dndIndicator.visible)
+                parts.push(qsTr("Do Not Disturb"))
             if (profileIcon.visible)
                 parts.push(profileIcon.profileLabel)
             if (vaultIndicator.visible)
