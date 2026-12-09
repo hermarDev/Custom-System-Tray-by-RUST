@@ -19,6 +19,7 @@ Item {
     required property QtObject vault
     required property QtObject network
     required property QtObject airplaneMode
+    required property QtObject powerAction
     property string activeSubView: ""
     property bool pinned: false
     signal subViewRequested(string subView)
@@ -84,6 +85,9 @@ Item {
 
         ColumnLayout {
             id: homeContent
+            readonly property bool hasPowerActions: popup.powerAction.available
+                && (popup.powerAction.canLock || popup.powerAction.canSuspend
+                    || popup.powerAction.canHibernate || popup.powerAction.canPowerOff)
             spacing: Kirigami.Units.smallSpacing
 
             RowLayout {
@@ -553,8 +557,61 @@ Item {
                 visible: !popup.audio.available && !popup.battery.available && !popup.bluetooth.available
                     && !popup.brightness.available && !popup.dnd.available
                     && !popup.nightLight.available && !popup.powerProfile.available
-                    && !popup.network.available && vaultSection.count === 0
+                    && !popup.network.available && !popup.airplaneMode.available
+                    && !homeContent.hasPowerActions && vaultSection.count === 0
                 text: qsTr("No controls available")
+            }
+
+            RowLayout {
+                id: powerActionsRow
+                objectName: "powerActionsRow"
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+                visible: homeContent.hasPowerActions
+
+                PlasmaComponents.Button {
+                    objectName: "lockButton"
+                    Layout.fillWidth: true
+                    visible: popup.powerAction.canLock
+                    display: QQC2.AbstractButton.TextUnderIcon
+                    icon.name: "system-lock-screen-symbolic"
+                    text: qsTr("Lock")
+                    Accessible.name: qsTr("Lock")
+                    onClicked: popup.powerAction.lock()
+                }
+
+                PlasmaComponents.Button {
+                    objectName: "sleepButton"
+                    Layout.fillWidth: true
+                    visible: popup.powerAction.canSuspend
+                    display: QQC2.AbstractButton.TextUnderIcon
+                    icon.name: "system-suspend-symbolic"
+                    text: qsTr("Sleep")
+                    Accessible.name: qsTr("Sleep")
+                    onClicked: popup.powerAction.sleep()
+                }
+
+                PlasmaComponents.Button {
+                    objectName: "hibernateButton"
+                    Layout.fillWidth: true
+                    visible: popup.powerAction.canHibernate
+                    display: QQC2.AbstractButton.TextUnderIcon
+                    icon.name: "system-hibernate-symbolic"
+                    text: qsTr("Hibernate")
+                    Accessible.name: qsTr("Hibernate")
+                    onClicked: popup.powerAction.hibernate()
+                }
+
+                PlasmaComponents.Button {
+                    objectName: "powerOffButton"
+                    Layout.fillWidth: true
+                    visible: popup.powerAction.canPowerOff
+                    display: QQC2.AbstractButton.TextUnderIcon
+                    icon.name: "system-shutdown-symbolic"
+                    text: qsTr("Power Off")
+                    Accessible.name: qsTr("Power Off")
+                    onClicked: popup.powerAction.powerOff()
+                }
             }
         }
     }

@@ -48,7 +48,9 @@ const QDBusArgument &operator>>(const QDBusArgument &argument, VaultInfo &vault)
 const QStringList names = {
     "org.freedesktop.UPower", "org.kde.ScreenBrightness", "org.kde.KWin.NightLight",
     "org.freedesktop.UPower.PowerProfiles", "org.kde.kded6", "org.bluez",
-    "org.freedesktop.NetworkManager", "org.freedesktop.Notifications"
+    "org.freedesktop.NetworkManager", "org.freedesktop.Notifications",
+    "org.freedesktop.login1", "org.freedesktop.ScreenSaver",
+    "org.kde.Solid.PowerManagement", "org.kde.LogoutPrompt"
 };
 
 class Services : public QDBusVirtualObject {
@@ -71,6 +73,11 @@ public:
     void enableReplacementRadioWrites()
     {
         allowReplacementRadioWrites = true;
+    }
+
+    void enableReplacementPowerWrites()
+    {
+        allowReplacementPowerWrites = true;
     }
 
     QString introspect(const QString &) const override { return {}; }
@@ -249,6 +256,29 @@ public:
         } else if (replacement && member == "uninhibit" && path == "/org/kde/KWin/NightLight") {
             QTimer::singleShot(0, this, [this] { releaseService("org.kde.KWin.NightLight"); });
             return true;
+        } else if (member == "CanSuspend" && path == "/org/freedesktop/login1") {
+            result = QString::fromLatin1(replacement ? "yes" : "no");
+        } else if (member == "CanHibernate" && path == "/org/freedesktop/login1") {
+            result = QString::fromLatin1(replacement ? "yes" : "na");
+        } else if (member == "CanPowerOff" && path == "/org/freedesktop/login1") {
+            result = QString::fromLatin1(replacement ? "yes" : "challenge");
+        } else if (replacement && allowReplacementPowerWrites
+                   && ((member == "Lock" && path == "/ScreenSaver")
+                       || (member == "suspendToRam" && path == "/org/kde/Solid/PowerManagement/Actions/SuspendSession")
+                       || (member == "Hibernate" && path == "/org/freedesktop/login1"
+                           && message.arguments().value(0).toBool())
+                       || (member == "promptShutDown" && path == "/LogoutPrompt"))) {
+            replacementPowerCalls.insert(member);
+            if (replacementPowerCalls.size() == 4) {
+                QTimer::singleShot(0, this, [this] { releaseService("org.freedesktop.ScreenSaver"); });
+            }
+            return connection.send(message.createReply());
+        } else if (replacement && allowReplacementPowerWrites
+                   && member == "suspendToDisk"
+                   && path == "/org/kde/Solid/PowerManagement/Actions/SuspendSession") {
+            return connection.send(message.createErrorReply(
+                QStringLiteral("org.freedesktop.DBus.Error.Failed"),
+                QStringLiteral("PowerDevil suspendToDisk disabled in fixture")));
         } else if (replacement && allowReplacementRadioWrites && member == "Set" && interface == "org.freedesktop.DBus.Properties") {
             const QString propIface = message.arguments().value(0).toString();
             const QString propName = message.arguments().value(1).toString();
@@ -280,6 +310,15 @@ public:
                 || (member == "Disconnect" && path.startsWith("/org/bluez/")))) {
             qFatal("Replacement owner received stale offline command: %s", qPrintable(member));
         }
+        if (replacement && !allowReplacementPowerWrites
+            && ((member == "Lock" && path == "/ScreenSaver")
+                || (member == "suspendToRam" && path == "/org/kde/Solid/PowerManagement/Actions/SuspendSession")
+                || (member == "suspendToDisk" && path == "/org/kde/Solid/PowerManagement/Actions/SuspendSession")
+                || (member == "Suspend" && path == "/org/freedesktop/login1")
+                || (member == "Hibernate" && path == "/org/freedesktop/login1")
+                || (member == "promptShutDown" && path == "/LogoutPrompt"))) {
+            qFatal("Replacement owner received stale offline power command: %s", qPrintable(member));
+        }
 
         const bool pendingNightLight = member == "inhibit" && interface == "org.kde.KWin.NightLight"
             && path == "/org/kde/KWin/NightLight";
@@ -295,7 +334,9 @@ public:
             && !pending.isEmpty() && path == "/org/freedesktop/UPower/devices/DisplayDevice";
         const bool pendingBluetooth = member == "Set" && interface == "org.freedesktop.DBus.Properties"
             && path == "/org/bluez/hci1";
-        if (!replacement && (pendingNightLight || pendingBrightness || pendingProfile || pendingVault || pendingNetwork || pendingBattery || pendingBluetooth)) {
+        const bool pendingPowerAction = member == "Lock" && interface == "org.freedesktop.ScreenSaver"
+            && path == "/ScreenSaver";
+        if (!replacement && (pendingNightLight || pendingBrightness || pendingProfile || pendingVault || pendingNetwork || pendingBattery || pendingBluetooth || pendingPowerAction)) {
             if (pending.isEmpty()) {
                 // Make Battery start another read while the other controllers have commands pending.
                 auto changed = QDBusMessage::createSignal("/org/freedesktop/UPower/devices/DisplayDevice",
@@ -307,7 +348,7 @@ public:
             const QString key = path + QLatin1Char('.') + member;
             const bool firstCall = !pending.contains(key);
             pending.insert(key);
-            if (firstCall && pending.size() == 7) {
+            if (firstCall && pending.size() == 8) {
                 // Release the names while the original connection still holds the calls open.
                 QTimer::singleShot(0, this, [this] {
                     for (const auto &name : names)
@@ -333,10 +374,12 @@ private:
     bool replacement;
     bool replacementConnected = false;
     bool allowReplacementRadioWrites = false;
+    bool allowReplacementPowerWrites = false;
     bool nmWifiEnabled = true;
     bool nmWwanEnabled = false;
     bool btPowered = true;
     QSet<QString> pending;
+    QSet<QString> replacementPowerCalls;
 };
 
 int main(int argc, char **argv)
@@ -373,6 +416,8 @@ int main(int argc, char **argv)
                 replacement.start();
             if (line.contains("Allow replacement radio writes"))
                 replacement.enableReplacementRadioWrites();
+            if (line.contains("Allow replacement power writes"))
+                replacement.enableReplacementPowerWrites();
         }
     });
     QObject::connect(&qml, &QProcess::finished, &app, [&] {

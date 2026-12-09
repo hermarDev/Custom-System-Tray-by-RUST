@@ -45,6 +45,10 @@ TestCase {
         id: airplaneMode
     }
 
+    PowerActionController {
+        id: powerAction
+    }
+
     function test_audioControllerIsRegistered() {
         compare(typeof audio.available, "boolean")
         compare(typeof audio.outputAvailable, "boolean")
@@ -165,5 +169,17 @@ TestCase {
         compare(typeof airplaneMode.active, "boolean")
         compare(typeof airplaneMode.toggle, "function")
         compare(typeof airplaneMode.setActive, "function")
+    }
+
+    function test_powerActionControllerIsRegistered() {
+        compare(typeof powerAction.available, "boolean")
+        compare(typeof powerAction.canLock, "boolean")
+        compare(typeof powerAction.canSuspend, "boolean")
+        compare(typeof powerAction.canHibernate, "boolean")
+        compare(typeof powerAction.canPowerOff, "boolean")
+        compare(typeof powerAction.lock, "function")
+        compare(typeof powerAction.sleep, "function")
+        compare(typeof powerAction.hibernate, "function")
+        compare(typeof powerAction.powerOff, "function")
     }
 }

@@ -261,6 +261,21 @@ Item {
         }
     }
 
+    QtObject {
+        id: fakePowerAction
+        property bool available: false
+        property bool canLock: false
+        property bool canSuspend: false
+        property bool canHibernate: false
+        property bool canPowerOff: false
+        property var calls: []
+
+        function lock() { calls = [...calls, "lock"] }
+        function sleep() { calls = [...calls, "sleep"] }
+        function hibernate() { calls = [...calls, "hibernate"] }
+        function powerOff() { calls = [...calls, "powerOff"] }
+    }
+
     Tray.CompactStrip {
         id: strip
         audio: fakeAudio
@@ -290,6 +305,7 @@ Item {
         vault: fakeVault
         network: fakeNetwork
         airplaneMode: fakeAirplaneMode
+        powerAction: fakePowerAction
         visible: strip.expanded
         onSubViewRequested: subView => activeSubView = subView
     }
@@ -371,6 +387,12 @@ Item {
             fakeAirplaneMode.available = false
             fakeAirplaneMode.active = false
             fakeAirplaneMode.calls = []
+            fakePowerAction.available = false
+            fakePowerAction.canLock = false
+            fakePowerAction.canSuspend = false
+            fakePowerAction.canHibernate = false
+            fakePowerAction.canPowerOff = false
+            fakePowerAction.calls = []
             strip.expanded = false
             strip.vertical = false
             popup.activeSubView = ""
@@ -1343,6 +1365,58 @@ Item {
             wait(0)
             verify(!indicator.visible)
             verify(!tile.visible)
+        }
+
+        function test_powerActionsRowVisibilityCollapseAndDispatch() {
+            strip.expanded = true
+
+            const row = findChild(popup, "powerActionsRow")
+            const lockBtn = findChild(popup, "lockButton")
+            const sleepBtn = findChild(popup, "sleepButton")
+            const hibernateBtn = findChild(popup, "hibernateButton")
+            const powerOffBtn = findChild(popup, "powerOffButton")
+            const empty = findChild(popup, "emptyState")
+            verify(row && lockBtn && sleepBtn && hibernateBtn && powerOffBtn && empty)
+
+            // Unavailable -> bottom row collapses cleanly without extra height.
+            waitForRendering(popup)
+            verify(!row.visible)
+            const baseHeight = popup.implicitHeight
+
+            // Partial availability (Hibernate hidden) -> row visible, 3 buttons visible.
+            fakePowerAction.available = true
+            fakePowerAction.canLock = true
+            fakePowerAction.canSuspend = true
+            fakePowerAction.canHibernate = false
+            fakePowerAction.canPowerOff = true
+            waitForRendering(row)
+            verify(row.visible)
+            verify(popup.implicitHeight > baseHeight)
+            verify(lockBtn.visible && sleepBtn.visible && !hibernateBtn.visible && powerOffBtn.visible)
+            verify(lockBtn.width > 0 && sleepBtn.width > 0 && powerOffBtn.width > 0)
+
+            // Enable Hibernate as well and click all four buttons.
+            fakePowerAction.canHibernate = true
+            waitForRendering(hibernateBtn)
+            verify(hibernateBtn.visible && hibernateBtn.width > 0)
+
+            mouseClick(lockBtn)
+            mouseClick(sleepBtn)
+            mouseClick(hibernateBtn)
+            mouseClick(powerOffBtn)
+            compare(fakePowerAction.calls, ["lock", "sleep", "hibernate", "powerOff"])
+
+            // All individual capabilities false -> row collapses back to baseHeight.
+            fakePowerAction.canLock = false
+            fakePowerAction.canSuspend = false
+            fakePowerAction.canHibernate = false
+            fakePowerAction.canPowerOff = false
+            tryCompare(row, "visible", false)
+            tryCompare(popup, "implicitHeight", baseHeight)
+
+            // When all other subsystems are also unavailable, emptyState reappears.
+            fakeBattery.available = false
+            tryCompare(empty, "visible", true)
         }
     }
 }
