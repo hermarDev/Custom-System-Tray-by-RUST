@@ -9,6 +9,10 @@ TestCase {
         id: battery
     }
 
+    NightLightController {
+        id: nightLight
+    }
+
     function test_batteryControllerIsRegistered() {
         compare(typeof battery.available, "boolean")
         compare(typeof battery.percentage, "number")
@@ -16,5 +20,16 @@ TestCase {
         compare(typeof battery.timeToEmpty, "number")
         compare(typeof battery.timeToFull, "number")
         compare(typeof battery.iconName, "string")
+    }
+
+    function test_nightLightControllerIsRegistered() {
+        compare(typeof nightLight.available, "boolean")
+        compare(typeof nightLight.enabled, "boolean")
+        compare(typeof nightLight.running, "boolean")
+        compare(typeof nightLight.inhibited, "boolean")
+        compare(typeof nightLight.currentTemperature, "number")
+        compare(typeof nightLight.targetTemperature, "number")
+        compare(typeof nightLight.inhibitionHeld, "boolean")
+        compare(typeof nightLight.toggleInhibition, "function")
     }
 }

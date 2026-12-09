@@ -16,9 +16,25 @@ Item {
         property string iconName: "battery-good-symbolic"
     }
 
+    QtObject {
+        id: fakeNightLight
+        property bool available: false
+        property bool enabled: true
+        property bool running: true
+        property bool inhibited: false
+        property bool inhibitionHeld: false
+        property int currentTemperature: 6500
+
+        function toggleInhibition() {
+            inhibitionHeld = !inhibitionHeld
+            inhibited = inhibitionHeld
+        }
+    }
+
     Tray.CompactStrip {
         id: strip
         battery: fakeBattery
+        nightLight: fakeNightLight
         onExpansionRequested: value => expanded = value
     }
 
@@ -26,6 +42,7 @@ Item {
         id: popup
         y: strip.height
         battery: fakeBattery
+        nightLight: fakeNightLight
         visible: strip.expanded
     }
 
@@ -39,6 +56,12 @@ Item {
             fakeBattery.state = 2
             fakeBattery.timeToEmpty = 5400
             fakeBattery.timeToFull = 0
+            fakeNightLight.available = false
+            fakeNightLight.enabled = true
+            fakeNightLight.running = true
+            fakeNightLight.inhibited = false
+            fakeNightLight.inhibitionHeld = false
+            fakeNightLight.currentTemperature = 6500
             strip.expanded = false
             strip.vertical = false
         }
@@ -102,6 +125,84 @@ Item {
             strip.vertical = false
             verify(!percentage.visible)
             verify(strip.visible)
+        }
+
+        function test_compactStripShowsNightLightOnlyWhileActiveOrInhibited() {
+            const icon = findChild(strip, "nightLightIndicator")
+            verify(icon !== null)
+            fakeNightLight.available = true
+            verify(!icon.visible, "Neutral daytime temperature")
+
+            fakeNightLight.currentTemperature = 4200
+            verify(icon.visible)
+            compare(icon.source, "redshift-status-on-symbolic")
+
+            fakeNightLight.enabled = false
+            fakeNightLight.running = false
+            verify(!icon.visible)
+
+            fakeNightLight.inhibited = true
+            verify(icon.visible)
+            compare(icon.source, "redshift-status-off-symbolic")
+
+            fakeNightLight.available = false
+            verify(!icon.visible)
+        }
+
+        function test_middleClickTogglesInhibitionWithoutOpeningPopup() {
+            const x = strip.width / 2
+            const y = strip.height / 2
+            mouseClick(strip, x, y, Qt.MiddleButton)
+            verify(!fakeNightLight.inhibitionHeld)
+            verify(!popup.visible)
+
+            fakeNightLight.available = true
+            mouseClick(strip, x, y, Qt.MiddleButton)
+            verify(fakeNightLight.inhibitionHeld)
+            verify(!popup.visible)
+
+            mouseClick(strip, x, y, Qt.MiddleButton)
+            verify(!fakeNightLight.inhibitionHeld)
+            verify(!popup.visible)
+        }
+
+        function test_popupShowsNightLightStatusAndTogglesInhibition() {
+            strip.expanded = true
+            fakeBattery.available = false
+            const row = findChild(popup, "nightLightRow")
+            const icon = findChild(popup, "nightLightPopupIcon")
+            const status = findChild(popup, "nightLightStatus")
+            const toggle = findChild(popup, "nightLightToggle")
+            const empty = findChild(popup, "emptyState")
+            verify(row !== null)
+            verify(!row.visible)
+            verify(empty.visible)
+
+            fakeNightLight.available = true
+            verify(row.visible)
+            verify(!empty.visible)
+            compare(icon.source, "redshift-status-day-symbolic")
+            compare(status.text, "Idle")
+
+            fakeNightLight.currentTemperature = 4200
+            compare(icon.source, "redshift-status-on-symbolic")
+            compare(status.text, "4200 K")
+            compare(toggle.text, "Pause")
+
+            mouseClick(toggle)
+            verify(fakeNightLight.inhibitionHeld)
+            compare(icon.source, "redshift-status-off-symbolic")
+            compare(status.text, "Inhibited")
+            compare(toggle.text, "Resume")
+
+            mouseClick(toggle)
+            verify(!fakeNightLight.inhibitionHeld)
+            compare(status.text, "4200 K")
+
+            fakeNightLight.running = false
+            fakeNightLight.enabled = false
+            compare(status.text, "Off")
+            compare(icon.source, "redshift-status-off-symbolic")
         }
     }
 }
