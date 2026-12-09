@@ -139,6 +139,7 @@ pub(crate) async fn watch_kwin(
             Ok(kwin) => {
                 watch_night_light(kwin, &mut commands, &status).await;
                 if !commands.is_closed() {
+                    // Stay well below tst_reattach.qml's 1500 ms replacement-owner timeout.
                     tokio::time::sleep(Duration::from_millis(200)).await;
                 }
             }

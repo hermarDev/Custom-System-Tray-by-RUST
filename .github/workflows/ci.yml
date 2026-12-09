@@ -17,3 +17,13 @@ jobs:
       - run: cargo fmt --check
       - run: cargo test --locked
       - run: cargo clippy --all-targets -- -D warnings
+
+  qt-plugin:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          dnf install -y git gcc-c++ cmake ninja-build rust cargo clippy rustfmt \
+            qt6-qtbase-devel qt6-qtdeclarative-devel kf6-kirigami libplasma dbus-daemon
+      - run: ./scripts/check.sh

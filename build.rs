@@ -14,6 +14,7 @@ fn main() {
     // SAFETY: Only rename moc's two C functions. Their signatures stay unchanged.
     unsafe {
         builder.cc_builder(|cc| {
+            cc.flag_if_supported("-Wno-sfinae-incomplete");
             cc.define("qt_plugin_instance", "customtray_plugin_instance");
             cc.define(
                 "qt_plugin_query_metadata_v2",

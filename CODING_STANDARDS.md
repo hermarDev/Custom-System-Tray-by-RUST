@@ -5,11 +5,13 @@ Reviewed against diffs after implementation. Mechanical Rust/formatting checks b
 ## D-Bus service lifecycle
 
 - Pair every D-Bus watcher's in-flight calls with `NameOwnerChanged` teardown (`service_owner`), clearing stale state immediately on owner loss and re-hydrating cleanly on replacement owners.
+- Drain queued commands on reconnect, cap startup retries for optional modules, and back off on watcher exit so absent services or broken streams never poll or spin CPU.
 - Release held external resources (such as **Night Light** inhibition cookies) both on explicit toggle and on owner loss or controller teardown.
 
 ## QML theming and icons
 
 - Tint active states consistently with `Kirigami.Theme.highlightColor` across both **Compact Strip** and **Expanded Popup**.
+- Co-locate each subsystem's status badges with its controls, and guard interactive bindings (such as `when: !slider.pressed`) against external D-Bus updates mid-interaction.
 - Use verified Breeze `-symbolic` icon names via `Kirigami.Icon`, providing a verified Breeze fallback whenever a D-Bus-supplied icon name is empty or unavailable.
 
 ## CMake install targets
