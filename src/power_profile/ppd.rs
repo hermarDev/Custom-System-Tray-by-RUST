@@ -2,14 +2,13 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use zbus::{
-    Connection, MatchRule, MessageStream, connection,
+    Connection, MessageStream, connection,
     fdo::{DBusProxy, PropertiesProxy},
-    message::Type,
     proxy::CacheProperties,
     zvariant::Value,
 };
 
-use crate::service_owner::ServiceOwner;
+use crate::service_owner::{ServiceOwner, watch_properties};
 
 use super::{PowerProfiles, Profile, Properties};
 
@@ -30,19 +29,9 @@ impl PowerProfilesDaemon {
             .build()
             .await?;
 
-        let owner_changes = ServiceOwner::watch(&connection, SERVICE).await?;
-        let property_rule = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender(SERVICE)?
-            .path(PATH)?
-            .interface("org.freedesktop.DBus.Properties")?
-            .member("PropertiesChanged")?
-            .add_arg(SERVICE)?
-            .build();
-
         // Subscribe before GetAll so a daemon appearing during startup is observed.
-        let property_changes =
-            MessageStream::for_match_rule(property_rule, &connection, None).await?;
+        let owner_changes = ServiceOwner::watch(&connection, SERVICE).await?;
+        let property_changes = watch_properties(&connection, SERVICE, PATH, SERVICE).await?;
         Ok(Self {
             connection,
             owner_changes,

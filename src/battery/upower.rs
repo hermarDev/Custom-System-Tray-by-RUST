@@ -2,13 +2,12 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use zbus::{
-    Connection, MatchRule, MessageStream, connection,
+    Connection, MessageStream, connection,
     fdo::{DBusProxy, PropertiesProxy},
-    message::Type,
     proxy::CacheProperties,
 };
 
-use crate::service_owner::ServiceOwner;
+use crate::service_owner::{ServiceOwner, watch_properties};
 
 use super::{DisplayDevice, Properties};
 
@@ -31,16 +30,8 @@ impl UPower {
 
         // Subscribe before the first snapshot so startup cannot miss a change.
         let owner_changes = ServiceOwner::watch(&connection, SERVICE).await?;
-        let property_rule = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender(SERVICE)?
-            .path(DEVICE_PATH)?
-            .interface("org.freedesktop.DBus.Properties")?
-            .member("PropertiesChanged")?
-            .add_arg(DEVICE_INTERFACE)?
-            .build();
         let property_changes =
-            MessageStream::for_match_rule(property_rule, &connection, None).await?;
+            watch_properties(&connection, SERVICE, DEVICE_PATH, DEVICE_INTERFACE).await?;
 
         Ok(Self {
             connection,

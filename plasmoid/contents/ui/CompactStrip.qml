@@ -79,16 +79,11 @@ PlasmaComponents.ToolButton {
         columnSpacing: Kirigami.Units.smallSpacing
         rowSpacing: Kirigami.Units.smallSpacing
 
-        Kirigami.Icon {
+        StripIcon {
             objectName: "indicatorIcon"
-            Layout.alignment: Qt.AlignCenter
-            Layout.preferredWidth: Kirigami.Units.iconSizes.small
-            Layout.preferredHeight: Layout.preferredWidth
-            Layout.maximumWidth: Layout.preferredWidth
-            Layout.maximumHeight: Layout.preferredHeight
             source: strip.battery.available ? strip.battery.iconName : "brightness-high-symbolic"
-            isMask: true
-            readonly property bool highlighted: strip.battery.available ? strip.battery.state === 1
+            fallback: strip.battery.available ? "battery-good-symbolic" : "brightness-high-symbolic"
+            readonly property bool highlighted: strip.battery.available ? strip.battery.charging
                 : strip.brightness.available && strip.brightness.displays.some(display => display.brightness > 0)
             color: highlighted ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
         }
@@ -106,7 +101,7 @@ PlasmaComponents.ToolButton {
             visible: nightLight.available && (shiftingTemperature || nightLight.inhibited)
         }
 
-        Kirigami.Icon {
+        StripIcon {
             id: profileIcon
             objectName: "powerProfileIcon"
 
@@ -115,27 +110,15 @@ PlasmaComponents.ToolButton {
 
             visible: strip.powerProfile.available
                 && (powerSaver || strip.powerProfile.activeProfile === "performance")
-            Layout.alignment: Qt.AlignCenter
-            Layout.preferredWidth: Kirigami.Units.iconSizes.small
-            Layout.preferredHeight: Layout.preferredWidth
-            Layout.maximumWidth: Layout.preferredWidth
-            Layout.maximumHeight: Layout.preferredHeight
             source: powerSaver ? "battery-profile-powersave-symbolic" : "battery-profile-performance-symbolic"
-            isMask: true
             color: Kirigami.Theme.highlightColor
         }
 
-        Kirigami.Icon {
+        StripIcon {
             id: vaultIndicator
             objectName: "vaultIndicator"
-            Layout.alignment: Qt.AlignCenter
-            Layout.preferredWidth: Kirigami.Units.iconSizes.small
-            Layout.preferredHeight: Layout.preferredWidth
-            Layout.maximumWidth: Layout.preferredWidth
-            Layout.maximumHeight: Layout.preferredHeight
             visible: strip.vault.available && strip.vault.hasOpenVaults
             source: "plasmavault-symbolic"
-            isMask: true
             color: Kirigami.Theme.highlightColor
         }
     }

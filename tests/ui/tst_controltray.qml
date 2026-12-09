@@ -11,7 +11,8 @@ Item {
         id: fakeBattery
         property bool available: true
         property int percentage: 64
-        property int state: 2
+        property bool charging: false
+        property string stateLabel: "Discharging"
         property int timeToEmpty: 5400
         property int timeToFull: 0
         property string iconName: "battery-good-symbolic"
@@ -107,7 +108,8 @@ Item {
         function init() {
             fakeBattery.available = true
             fakeBattery.percentage = 64
-            fakeBattery.state = 2
+            fakeBattery.charging = false
+            fakeBattery.stateLabel = "Discharging"
             fakeBattery.timeToEmpty = 5400
             fakeBattery.timeToFull = 0
             fakeBrightness.displays = []
@@ -135,7 +137,8 @@ Item {
         }
 
         function test_allSubsystemsShareActiveTintsAndRecoverFromEmpty() {
-            fakeBattery.state = 1
+            fakeBattery.charging = true
+            fakeBattery.stateLabel = "Charging"
             fakeBrightness.displays = [{ id: "panel", label: "Panel", brightness: 50, maximum: 100 }]
             fakeNightLight.available = true
             fakeNightLight.currentTemperature = 4200
@@ -163,7 +166,8 @@ Item {
             compare(performance.icon.color, performance.Kirigami.Theme.highlightColor)
             compare(vaultToggle.icon.color, vaultToggle.Kirigami.Theme.highlightColor)
 
-            fakeBattery.state = 2
+            fakeBattery.charging = false
+            fakeBattery.stateLabel = "Discharging"
             compare(indicator.color, indicator.Kirigami.Theme.textColor)
             compare(batteryIcon.color, batteryIcon.Kirigami.Theme.textColor)
             fakeBattery.available = false
@@ -198,6 +202,26 @@ Item {
             compare(fakeBrightness.lastSet, ["display0", 0])
             mouseClick(slider, slider.width - 1, slider.height / 2)
             compare(fakeBrightness.lastSet, ["display0", 80])
+        }
+
+        function test_brightnessSliderDoesNotJumpWhileDragged() {
+            strip.expanded = true
+            fakeBrightness.displays = [{ id: "display0", label: "Display", brightness: 50, maximum: 100 }]
+            const slider = findChild(popup, "brightnessSlider0")
+            wait(0)
+            tryVerify(() => slider.width > 20)
+
+            mousePress(slider, slider.width - 1, slider.height / 2)
+            verify(slider.pressed)
+            const draggedPosition = slider.position
+            verify(draggedPosition > 0.8)
+
+            fakeBrightness.displays = [{ id: "display0", label: "Display", brightness: 20, maximum: 100 }]
+            compare(slider.position, draggedPosition)
+
+            mouseRelease(slider, slider.width - 1, slider.height / 2)
+            verify(slider.value > 80)
+            compare(fakeBrightness.lastSet, ["display0", Math.round(slider.value)])
         }
 
         function test_wheelStepsBrightnessWithoutOpeningPopup() {
@@ -307,7 +331,8 @@ Item {
             verify(!empty.visible)
 
             fakeBattery.percentage = 68
-            fakeBattery.state = 1
+            fakeBattery.charging = true
+            fakeBattery.stateLabel = "Charging"
             fakeBattery.timeToEmpty = 0
             fakeBattery.timeToFull = 2700
             compare(heading.text, "Battery 68%")
@@ -343,6 +368,11 @@ Item {
             fakePowerProfile.hasHolds = true
             verify(degraded.visible)
             verify(hold.visible)
+            fakeNightLight.available = true
+            const nightLightRow = findChild(popup, "nightLightRow")
+            verify(nightLightRow && nightLightRow.visible)
+            tryVerify(() => degraded.y < nightLightRow.y && hold.y < nightLightRow.y)
+            fakeNightLight.available = false
 
             fakePowerProfile.performanceDegraded = ""
             verify(!degraded.visible)
@@ -356,8 +386,11 @@ Item {
 
         function test_compactStripShowsBatteryOrDesktopFallback() {
             const icon = findChild(strip, "indicatorIcon")
+            const popupIcon = findChild(popup, "batteryPopupIcon")
             const percentage = findChild(strip, "stripPercentage")
             compare(icon.source, "battery-good-symbolic")
+            compare(icon.fallback, "battery-good-symbolic")
+            compare(popupIcon.fallback, "battery-good-symbolic")
             verify(percentage.visible)
             compare(percentage.text, "64%")
 
@@ -367,6 +400,7 @@ Item {
 
             fakeBattery.available = false
             compare(icon.source, "brightness-high-symbolic")
+            compare(icon.fallback, "brightness-high-symbolic")
             strip.vertical = false
             verify(!percentage.visible)
             verify(strip.visible)
@@ -389,6 +423,7 @@ Item {
             fakeNightLight.inhibited = true
             verify(icon.visible)
             compare(icon.source, "redshift-status-off-symbolic")
+            compare(icon.color, icon.Kirigami.Theme.highlightColor)
 
             fakeNightLight.available = false
             verify(!icon.visible)
@@ -437,6 +472,7 @@ Item {
             mouseClick(toggle)
             verify(fakeNightLight.inhibitionHeld)
             compare(icon.source, "redshift-status-off-symbolic")
+            compare(icon.color, icon.Kirigami.Theme.highlightColor)
             compare(status.text, "Inhibited")
             compare(toggle.text, "Resume")
 

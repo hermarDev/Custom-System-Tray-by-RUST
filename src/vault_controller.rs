@@ -2,10 +2,9 @@ use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Initialize, Threading};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QVariant};
-use tokio::task::AbortHandle;
 
 use crate::{
-    runtime::background,
+    runtime::{Subscription, background, spawn_watch},
     vault::{VaultAction, VaultRequest, VaultState, Vaults},
 };
 
@@ -51,7 +50,7 @@ pub struct VaultControllerRust {
     available: bool,
     has_open_vaults: bool,
     entries: QVariant,
-    updates: Option<AbortHandle>,
+    updates: Option<Subscription>,
 }
 
 impl Default for VaultControllerRust {
@@ -65,36 +64,17 @@ impl Default for VaultControllerRust {
     }
 }
 
-impl Drop for VaultControllerRust {
-    fn drop(&mut self) {
-        if let Some(updates) = &self.updates {
-            updates.abort();
-        }
-    }
-}
-
 impl Initialize for ffi::VaultController {
     fn initialize(mut self: Pin<&mut Self>) {
         let Some(background) = background() else {
             return;
         };
         let qt_thread = self.qt_thread();
-        let mut vaults = background.vaults.clone();
-        let updates = background.runtime.spawn(async move {
-            loop {
-                let status = vaults.borrow_and_update().clone();
-                if qt_thread
-                    .queue(move |controller| controller.apply(status))
-                    .is_err()
-                {
-                    break;
-                }
-                if vaults.changed().await.is_err() {
-                    break;
-                }
-            }
+        self.as_mut().rust_mut().updates = spawn_watch(background.vaults.clone(), move |status| {
+            qt_thread
+                .queue(move |controller| controller.apply(status))
+                .is_ok()
         });
-        self.as_mut().rust_mut().updates = Some(updates.abort_handle());
     }
 }
 

@@ -35,6 +35,10 @@ TestCase {
         compare(brightness.displays.length, 0)
         compare(vault.entries.length, 0)
 
+        // Commands queued while offline must be drained before attaching to the replacement owner.
+        powerProfile.requestProfile("power-saver")
+        vault.closeVault("/vault")
+
         console.info("Start replacement D-Bus owner")
         tryVerify(() => controllers.every(controller => controller.available), 1500,
                   "All controllers should hydrate from the replacement owner")

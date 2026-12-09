@@ -1,3 +1,8 @@
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
+
 use super::*;
 
 use tokio::sync::{mpsc, watch};
@@ -6,6 +11,7 @@ struct FakeVaultService {
     current: Option<Vaults>,
     changes: mpsc::Receiver<Option<Vaults>>,
     actions: mpsc::UnboundedSender<VaultRequest>,
+    snapshot_calls: Arc<AtomicUsize>,
 }
 
 struct Watcher {
@@ -17,6 +23,7 @@ struct Watcher {
 
 impl VaultService for FakeVaultService {
     async fn snapshot(&mut self) -> Option<Vaults> {
+        self.snapshot_calls.fetch_add(1, Ordering::Relaxed);
         self.current.clone()
     }
 
@@ -107,6 +114,39 @@ async fn only_dispatches_actions_valid_for_the_selected_vault() {
     }
 }
 
+#[tokio::test]
+async fn stops_polling_missing_vault_module_until_service_changes() {
+    let (changes, rx) = mpsc::channel(1);
+    let (status, mut observed) = watch::channel(None);
+    let (_requests, mut pending) = mpsc::channel(4);
+    let (actions, _dispatched) = mpsc::unbounded_channel();
+    let snapshot_calls = Arc::new(AtomicUsize::new(0));
+    let service = FakeVaultService {
+        current: None,
+        changes: rx,
+        actions,
+        snapshot_calls: Arc::clone(&snapshot_calls),
+    };
+    tokio::spawn(async move {
+        watch_vaults_with_retry_delay(service, status, &mut pending, Duration::from_millis(10))
+            .await;
+    });
+
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(
+        snapshot_calls.load(Ordering::Relaxed),
+        1 + usize::from(MAX_MISSING_RETRIES)
+    );
+
+    changes.send(snapshot(false)).await.unwrap();
+    wait_for_update(&mut observed).await;
+    assert_eq!(*observed.borrow(), snapshot(false));
+    assert_eq!(
+        snapshot_calls.load(Ordering::Relaxed),
+        2 + usize::from(MAX_MISSING_RETRIES)
+    );
+}
+
 fn snapshot(open: bool) -> Option<Vaults> {
     Some(Vaults {
         has_open_vaults: open,
@@ -131,6 +171,7 @@ fn start_watcher(initial: Option<Vaults>) -> Watcher {
         current: initial,
         changes: rx,
         actions,
+        snapshot_calls: Arc::new(AtomicUsize::new(0)),
     };
     tokio::spawn(async move { watch_vaults(service, status, &mut pending).await });
     Watcher {

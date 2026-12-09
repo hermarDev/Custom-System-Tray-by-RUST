@@ -3,6 +3,7 @@ use std::{sync::OnceLock, time::Duration};
 use tokio::{
     runtime::Runtime,
     sync::{mpsc, watch},
+    task::AbortHandle,
 };
 
 use crate::{
@@ -78,6 +79,7 @@ pub(crate) fn background() -> Option<&'static Background> {
             runtime.spawn(async move {
                 loop {
                     if let Ok(service) = PlasmaVault::connect().await {
+                        while vault_commands.try_recv().is_ok() {}
                         watch_vaults(service, vault_status.clone(), &mut vault_commands).await;
                     }
                     tokio::time::sleep(Duration::from_secs(2)).await;
@@ -97,13 +99,49 @@ pub(crate) fn background() -> Option<&'static Background> {
         .as_ref()
 }
 
+pub(crate) struct Subscription(AbortHandle);
+
+impl Drop for Subscription {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+pub(crate) fn spawn_watch<T, F>(
+    mut receiver: watch::Receiver<T>,
+    mut publish: F,
+) -> Option<Subscription>
+where
+    T: Clone + Send + Sync + 'static,
+    F: FnMut(T) -> bool + Send + 'static,
+{
+    let background = background()?;
+    let handle = background.runtime.spawn(async move {
+        loop {
+            let value = receiver.borrow_and_update().clone();
+            if !publish(value) {
+                break;
+            }
+            if receiver.changed().await.is_err() {
+                break;
+            }
+        }
+    });
+    Some(Subscription(handle.abort_handle()))
+}
+
 pub(crate) async fn watch_kwin(
     mut commands: mpsc::Receiver<()>,
     status: watch::Sender<NightLight>,
 ) {
     while !commands.is_closed() {
         match KWinNightLight::connect().await {
-            Ok(kwin) => watch_night_light(kwin, &mut commands, &status).await,
+            Ok(kwin) => {
+                watch_night_light(kwin, &mut commands, &status).await;
+                if !commands.is_closed() {
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+            }
             Err(_) => tokio::time::sleep(Duration::from_secs(2)).await,
         }
     }

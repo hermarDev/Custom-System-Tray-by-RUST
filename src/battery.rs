@@ -8,10 +8,52 @@ use zbus::zvariant::OwnedValue;
 
 type Properties = HashMap<String, OwnedValue>;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum BatteryState {
+    #[default]
+    Unknown,
+    Charging,
+    Discharging,
+    Empty,
+    FullyCharged,
+    PendingCharge,
+    PendingDischarge,
+}
+
+impl BatteryState {
+    fn from_upower(value: u32) -> Self {
+        match value {
+            1 => Self::Charging,
+            2 => Self::Discharging,
+            3 => Self::Empty,
+            4 => Self::FullyCharged,
+            5 => Self::PendingCharge,
+            6 => Self::PendingDischarge,
+            _ => Self::Unknown,
+        }
+    }
+
+    pub(crate) fn is_charging(self) -> bool {
+        self == Self::Charging
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Charging => "Charging",
+            Self::Discharging => "Discharging",
+            Self::Empty => "Empty",
+            Self::FullyCharged => "Fully charged",
+            Self::PendingCharge => "Waiting to charge",
+            Self::PendingDischarge => "Waiting to discharge",
+            Self::Unknown => "State unknown",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Battery {
     pub percentage: i32,
-    pub state: i32,
+    pub state: BatteryState,
     pub time_to_empty: i32,
     pub time_to_full: i32,
     pub icon_name: String,
@@ -37,8 +79,8 @@ impl Battery {
         let state = properties
             .get("State")
             .and_then(|value| u32::try_from(value).ok())
-            .filter(|state| *state <= 6)
-            .unwrap_or_default() as i32;
+            .map(BatteryState::from_upower)
+            .unwrap_or_default();
         let icon_name = properties
             .get("IconName")
             .and_then(|value| <&str>::try_from(value).ok())
@@ -51,7 +93,7 @@ impl Battery {
             .map(str::to_owned)
             .unwrap_or_else(|| {
                 let level = (percentage + 5) / 10 * 10;
-                let charging = if state == 1 { "-charging" } else { "" };
+                let charging = if state.is_charging() { "-charging" } else { "" };
                 format!("battery-{level:03}{charging}-symbolic")
             });
 
@@ -123,7 +165,7 @@ mod tests {
             *observed.borrow(),
             Some(Battery {
                 percentage: 64,
-                state: 2,
+                state: BatteryState::Discharging,
                 time_to_empty: 5400,
                 time_to_full: 0,
                 icon_name: "battery-good-symbolic".into(),
@@ -147,7 +189,9 @@ mod tests {
         let actual = observed.borrow();
         let battery = actual.as_ref().unwrap();
         assert_eq!(battery.percentage, 68);
-        assert_eq!(battery.state, 1);
+        assert_eq!(battery.state, BatteryState::Charging);
+        assert!(battery.state.is_charging());
+        assert_eq!(battery.state.label(), "Charging");
         assert_eq!(battery.time_to_empty, 0);
         assert_eq!(battery.time_to_full, 2700);
     }

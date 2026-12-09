@@ -18,7 +18,26 @@ impl ServiceOwner {
         let changes = MessageStream::for_match_rule(rule, connection, None).await?;
         Ok(Self(changes.peekable()))
     }
+}
 
+pub(crate) async fn watch_properties(
+    connection: &Connection,
+    service: &str,
+    path: &str,
+    interface: &str,
+) -> zbus::Result<MessageStream> {
+    let rule = MatchRule::builder()
+        .msg_type(Type::Signal)
+        .sender(service)?
+        .path(path)?
+        .interface("org.freedesktop.DBus.Properties")?
+        .member("PropertiesChanged")?
+        .add_arg(interface)?
+        .build();
+    MessageStream::for_match_rule(rule, connection, None).await
+}
+
+impl ServiceOwner {
     pub(crate) async fn changed(&mut self) -> bool {
         matches!(self.0.next().await, Some(Ok(_)))
     }

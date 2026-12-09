@@ -2,14 +2,13 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use zbus::{
-    Connection, MatchRule, MessageStream, connection,
+    Connection, MessageStream, connection,
     fdo::{DBusProxy, PropertiesProxy},
-    message::Type,
     names::OwnedUniqueName,
     proxy::CacheProperties,
 };
 
-use crate::service_owner::ServiceOwner;
+use crate::service_owner::{ServiceOwner, watch_properties};
 
 use super::{NightLightAdapter, Properties};
 
@@ -32,16 +31,7 @@ impl KWinNightLight {
 
         // Subscribe before the first snapshot to catch service and property changes during startup.
         let owner_changes = ServiceOwner::watch(&connection, SERVICE).await?;
-        let property_rule = MatchRule::builder()
-            .msg_type(Type::Signal)
-            .sender(SERVICE)?
-            .path(PATH)?
-            .interface("org.freedesktop.DBus.Properties")?
-            .member("PropertiesChanged")?
-            .add_arg(SERVICE)?
-            .build();
-        let property_changes =
-            MessageStream::for_match_rule(property_rule, &connection, None).await?;
+        let property_changes = watch_properties(&connection, SERVICE, PATH, SERVICE).await?;
 
         Ok(Self {
             connection,

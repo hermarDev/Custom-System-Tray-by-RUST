@@ -2,11 +2,10 @@ use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Initialize, Threading};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QVariant};
-use tokio::task::AbortHandle;
 
 use crate::{
     brightness::{Command, Display},
-    runtime::background,
+    runtime::{Subscription, background, spawn_watch},
 };
 
 type DisplayList = QList<QVariant>;
@@ -49,15 +48,7 @@ mod ffi {
 pub struct BrightnessControllerRust {
     available: bool,
     displays: DisplayList,
-    updates: Option<AbortHandle>,
-}
-
-impl Drop for BrightnessControllerRust {
-    fn drop(&mut self) {
-        if let Some(updates) = &self.updates {
-            updates.abort();
-        }
-    }
+    updates: Option<Subscription>,
 }
 
 impl Initialize for ffi::BrightnessController {
@@ -66,23 +57,12 @@ impl Initialize for ffi::BrightnessController {
             return;
         };
         let qt_thread = self.qt_thread();
-        let mut brightness = background.brightness.clone();
-
-        let updates = background.runtime.spawn(async move {
-            loop {
-                let displays = brightness.borrow_and_update().clone();
-                if qt_thread
+        self.as_mut().rust_mut().updates =
+            spawn_watch(background.brightness.clone(), move |displays| {
+                qt_thread
                     .queue(move |controller| controller.apply(displays))
-                    .is_err()
-                {
-                    break;
-                }
-                if brightness.changed().await.is_err() {
-                    break;
-                }
-            }
-        });
-        self.as_mut().rust_mut().updates = Some(updates.abort_handle());
+                    .is_ok()
+            });
     }
 }
 

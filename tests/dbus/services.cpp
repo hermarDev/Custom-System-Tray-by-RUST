@@ -106,6 +106,10 @@ public:
             QTimer::singleShot(0, this, [this] { releaseService("org.kde.KWin.NightLight"); });
             return true;
         }
+        if (replacement && ((member == "Set" && path == "/org/freedesktop/UPower/PowerProfiles")
+                            || (member == "closeVault" && path == "/modules/plasmavault"))) {
+            qFatal("Replacement owner received stale offline command: %s", qPrintable(member));
+        }
 
         const bool pendingNightLight = member == "inhibit" && interface == "org.kde.KWin.NightLight"
             && path == "/org/kde/KWin/NightLight";

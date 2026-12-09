@@ -3,7 +3,7 @@
     "KPlugin": {
         "Id": "dev.hermar.customtray",
         "Name": "Control Tray",
-        "Description": "Battery status and quick controls",
+        "Description": "Quick controls for battery, brightness, night light, power profiles, and vaults",
         "Icon": "brightness-high-symbolic",
         "Category": "System Information",
         "Version": "0.1.0"

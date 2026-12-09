@@ -28,7 +28,8 @@ TestCase {
     function test_batteryControllerIsRegistered() {
         compare(typeof battery.available, "boolean")
         compare(typeof battery.percentage, "number")
-        compare(typeof battery.state, "number")
+        compare(typeof battery.charging, "boolean")
+        compare(typeof battery.stateLabel, "string")
         compare(typeof battery.timeToEmpty, "number")
         compare(typeof battery.timeToFull, "number")
         compare(typeof battery.iconName, "string")

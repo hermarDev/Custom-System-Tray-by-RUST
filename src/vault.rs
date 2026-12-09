@@ -46,11 +46,23 @@ pub(crate) trait VaultService {
     async fn perform(&mut self, request: VaultRequest);
 }
 
+const MAX_MISSING_RETRIES: u8 = 5;
+
 pub(crate) async fn watch_vaults(
-    mut service: impl VaultService,
+    service: impl VaultService,
     status: watch::Sender<Option<Vaults>>,
     requests: &mut mpsc::Receiver<VaultRequest>,
 ) {
+    watch_vaults_with_retry_delay(service, status, requests, Duration::from_secs(2)).await;
+}
+
+async fn watch_vaults_with_retry_delay(
+    mut service: impl VaultService,
+    status: watch::Sender<Option<Vaults>>,
+    requests: &mut mpsc::Receiver<VaultRequest>,
+    retry_delay: Duration,
+) {
+    let mut missing_retries = 0_u8;
     'watch: loop {
         let snapshot = service.snapshot().await;
         status.send_if_modified(|current| {
@@ -60,9 +72,13 @@ pub(crate) async fn watch_vaults(
             *current = snapshot.clone();
             true
         });
+        if snapshot.is_some() {
+            missing_retries = 0;
+        }
 
+        let can_retry = snapshot.is_none() && missing_retries < MAX_MISSING_RETRIES;
         // The KDED name may already exist while the Vault module is still loading.
-        let retry = tokio::time::sleep(Duration::from_secs(2));
+        let retry = tokio::time::sleep(retry_delay);
         tokio::pin!(retry);
         loop {
             tokio::select! {
@@ -71,9 +87,13 @@ pub(crate) async fn watch_vaults(
                     if !changed {
                         break 'watch;
                     }
+                    missing_retries = 0;
                     break;
                 }
-                () = &mut retry, if snapshot.is_none() => break,
+                () = &mut retry, if can_retry => {
+                    missing_retries += 1;
+                    break;
+                }
                 request = requests.recv() => {
                     let Some(request) = request else {
                         break 'watch;

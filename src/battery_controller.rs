@@ -2,9 +2,11 @@ use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Initialize, Threading};
 use cxx_qt_lib::QString;
-use tokio::task::AbortHandle;
 
-use crate::{battery::Battery, runtime::background};
+use crate::{
+    battery::Battery,
+    runtime::{Subscription, background, spawn_watch},
+};
 
 #[cxx_qt::bridge]
 mod ffi {
@@ -18,7 +20,8 @@ mod ffi {
         #[qml_element]
         #[qproperty(bool, available, READ, NOTIFY = status_changed)]
         #[qproperty(i32, percentage, READ, NOTIFY = status_changed)]
-        #[qproperty(i32, state, READ, NOTIFY = status_changed)]
+        #[qproperty(bool, charging, READ, NOTIFY = status_changed)]
+        #[qproperty(QString, state_label, cxx_name = "stateLabel", READ, NOTIFY = status_changed)]
         #[qproperty(i32, time_to_empty, cxx_name = "timeToEmpty", READ, NOTIFY = status_changed)]
         #[qproperty(i32, time_to_full, cxx_name = "timeToFull", READ, NOTIFY = status_changed)]
         #[qproperty(QString, icon_name, cxx_name = "iconName", READ, NOTIFY = status_changed)]
@@ -37,19 +40,12 @@ mod ffi {
 pub struct BatteryControllerRust {
     available: bool,
     percentage: i32,
-    state: i32,
+    charging: bool,
+    state_label: QString,
     time_to_empty: i32,
     time_to_full: i32,
     icon_name: QString,
-    updates: Option<AbortHandle>,
-}
-
-impl Drop for BatteryControllerRust {
-    fn drop(&mut self) {
-        if let Some(updates) = &self.updates {
-            updates.abort();
-        }
-    }
+    updates: Option<Subscription>,
 }
 
 impl Initialize for ffi::BatteryController {
@@ -58,23 +54,11 @@ impl Initialize for ffi::BatteryController {
             return;
         };
         let qt_thread = self.qt_thread();
-        let mut battery = background.battery.clone();
-
-        let updates = background.runtime.spawn(async move {
-            loop {
-                let status = battery.borrow_and_update().clone();
-                if qt_thread
-                    .queue(move |controller| controller.apply(status))
-                    .is_err()
-                {
-                    break;
-                }
-                if battery.changed().await.is_err() {
-                    break;
-                }
-            }
+        self.as_mut().rust_mut().updates = spawn_watch(background.battery.clone(), move |status| {
+            qt_thread
+                .queue(move |controller| controller.apply(status))
+                .is_ok()
         });
-        self.as_mut().rust_mut().updates = Some(updates.abort_handle());
     }
 }
 
@@ -84,13 +68,15 @@ impl ffi::BatteryController {
         data.available = battery.is_some();
         if let Some(battery) = battery {
             data.percentage = battery.percentage;
-            data.state = battery.state;
+            data.charging = battery.state.is_charging();
+            data.state_label = QString::from(battery.state.label());
             data.time_to_empty = battery.time_to_empty;
             data.time_to_full = battery.time_to_full;
             data.icon_name = QString::from(&battery.icon_name);
         } else {
             data.percentage = 0;
-            data.state = 0;
+            data.charging = false;
+            data.state_label = QString::default();
             data.time_to_empty = 0;
             data.time_to_full = 0;
             data.icon_name = QString::default();

@@ -2,11 +2,10 @@ use std::pin::Pin;
 
 use cxx_qt::{CxxQtType, Initialize, Threading};
 use cxx_qt_lib::{QString, QStringList};
-use tokio::task::AbortHandle;
 
 use crate::{
     power_profile::{PowerProfile, Profile},
-    runtime::background,
+    runtime::{Subscription, background, spawn_watch},
 };
 
 #[cxx_qt::bridge]
@@ -48,15 +47,7 @@ pub struct PowerProfileControllerRust {
     available_profiles: QStringList,
     performance_degraded: QString,
     has_holds: bool,
-    updates: Option<AbortHandle>,
-}
-
-impl Drop for PowerProfileControllerRust {
-    fn drop(&mut self) {
-        if let Some(updates) = &self.updates {
-            updates.abort();
-        }
-    }
+    updates: Option<Subscription>,
 }
 
 impl Initialize for ffi::PowerProfileController {
@@ -65,23 +56,12 @@ impl Initialize for ffi::PowerProfileController {
             return;
         };
         let qt_thread = self.qt_thread();
-        let mut profiles = background.power_profile.clone();
-
-        let updates = background.runtime.spawn(async move {
-            loop {
-                let status = profiles.borrow_and_update().clone();
-                if qt_thread
+        self.as_mut().rust_mut().updates =
+            spawn_watch(background.power_profile.clone(), move |status| {
+                qt_thread
                     .queue(move |controller| controller.apply(status))
-                    .is_err()
-                {
-                    break;
-                }
-                if profiles.changed().await.is_err() {
-                    break;
-                }
-            }
-        });
-        self.as_mut().rust_mut().updates = Some(updates.abort_handle());
+                    .is_ok()
+            });
     }
 }
 
