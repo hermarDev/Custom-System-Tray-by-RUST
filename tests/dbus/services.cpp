@@ -5,6 +5,7 @@
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusMetaType>
+#include <QDBusObjectPath>
 #include <QDBusVariant>
 #include <QDBusVirtualObject>
 #include <QProcess>
@@ -16,6 +17,11 @@ struct VaultInfo {
     QString name;
 };
 Q_DECLARE_METATYPE(VaultInfo)
+
+using InterfaceMap = QMap<QString, QVariantMap>;
+using ManagedObjectMap = QMap<QDBusObjectPath, InterfaceMap>;
+Q_DECLARE_METATYPE(InterfaceMap)
+Q_DECLARE_METATYPE(ManagedObjectMap)
 
 QDBusArgument &operator<<(QDBusArgument &argument, const VaultInfo &vault)
 {
@@ -40,7 +46,7 @@ const QDBusArgument &operator>>(const QDBusArgument &argument, VaultInfo &vault)
 
 const QStringList names = {
     "org.freedesktop.UPower", "org.kde.ScreenBrightness", "org.kde.KWin.NightLight",
-    "org.freedesktop.UPower.PowerProfiles", "org.kde.kded6"
+    "org.freedesktop.UPower.PowerProfiles", "org.kde.kded6", "org.bluez"
 };
 
 class Services : public QDBusVirtualObject {
@@ -94,6 +100,58 @@ public:
                     {"ActiveProfileHolds", QVariant::fromValue(QList<QVariantMap>{})}
                 };
             }
+        } else if (member == "GetManagedObjects" && path == "/") {
+            ManagedObjectMap objects;
+            if (!replacement) {
+                objects.insert(QDBusObjectPath("/org/bluez/hci1"), {
+                    {"org.bluez.Adapter1", QVariantMap{{"Powered", true}}}
+                });
+                objects.insert(QDBusObjectPath("/org/bluez/hci1/dev_11_22_33_44_55_66"), {
+                    {"org.bluez.Device1", QVariantMap{
+                        {"Adapter", QVariant::fromValue(QDBusObjectPath("/org/bluez/hci1"))},
+                        {"Alias", "First Headset"},
+                        {"Icon", "audio-headset"},
+                        {"Paired", true},
+                        {"Connected", true}
+                    }},
+                    {"org.bluez.Battery1", QVariantMap{{"Percentage", QVariant::fromValue(quint8(64))}}}
+                });
+                objects.insert(QDBusObjectPath("/org/bluez/hci1/dev_99_88_77_66_55_44"), {
+                    {"org.bluez.Device1", QVariantMap{
+                        {"Adapter", QVariant::fromValue(QDBusObjectPath("/org/bluez/hci1"))},
+                        {"Alias", "Unpaired"},
+                        {"Icon", "input-mouse"},
+                        {"Paired", false},
+                        {"Connected", false}
+                    }}
+                });
+            } else {
+                objects.insert(QDBusObjectPath("/org/bluez/hci2"), {
+                    {"org.bluez.Adapter1", QVariantMap{{"Powered", true}}}
+                });
+                InterfaceMap devIfaces{
+                    {"org.bluez.Device1", QVariantMap{
+                        {"Adapter", QVariant::fromValue(QDBusObjectPath("/org/bluez/hci2"))},
+                        {"Alias", "Replacement Headset"},
+                        {"Icon", "audio-headset"},
+                        {"Paired", true},
+                        {"Connected", true}
+                    }}
+                };
+                if (replacementConnected) {
+                    devIfaces.insert("org.bluez.Battery1",
+                                     QVariantMap{{"Percentage", QVariant::fromValue(quint8(82))}});
+                }
+                objects.insert(QDBusObjectPath("/org/bluez/hci2/dev_AA_BB_CC_DD_EE_FF"), devIfaces);
+            }
+            result = QVariant::fromValue(objects);
+        } else if (replacement && member == "Connect" && path == "/org/bluez/hci2/dev_AA_BB_CC_DD_EE_FF") {
+            replacementConnected = true;
+            auto added = QDBusMessage::createSignal("/", "org.freedesktop.DBus.ObjectManager", "InterfacesAdded");
+            InterfaceMap addedIfaces{{"org.bluez.Battery1", QVariantMap{{"Percentage", QVariant::fromValue(quint8(82))}}}};
+            added << QVariant::fromValue(QDBusObjectPath(path)) << QVariant::fromValue(addedIfaces);
+            connection.send(added);
+            return connection.send(message.createReply());
         } else if (member == "Get" && path == "/org/kde/ScreenBrightness") {
             result = QVariant::fromValue(QDBusVariant(QStringList{"panel"}));
         } else if (member == "availableDevices" && path == "/modules/plasmavault") {
@@ -107,7 +165,9 @@ public:
             return true;
         }
         if (replacement && ((member == "Set" && path == "/org/freedesktop/UPower/PowerProfiles")
-                            || (member == "closeVault" && path == "/modules/plasmavault"))) {
+                            || (member == "closeVault" && path == "/modules/plasmavault")
+                            || (member == "Set" && path.startsWith("/org/bluez/"))
+                            || (member == "Disconnect" && path.startsWith("/org/bluez/")))) {
             qFatal("Replacement owner received stale offline command: %s", qPrintable(member));
         }
 
@@ -121,7 +181,9 @@ public:
             && path == "/modules/plasmavault";
         const bool pendingBattery = member == "GetAll" && interface == "org.freedesktop.DBus.Properties"
             && !pending.isEmpty() && path == "/org/freedesktop/UPower/devices/DisplayDevice";
-        if (!replacement && (pendingNightLight || pendingBrightness || pendingProfile || pendingVault || pendingBattery)) {
+        const bool pendingBluetooth = member == "Set" && interface == "org.freedesktop.DBus.Properties"
+            && path == "/org/bluez/hci1";
+        if (!replacement && (pendingNightLight || pendingBrightness || pendingProfile || pendingVault || pendingBattery || pendingBluetooth)) {
             if (pending.isEmpty()) {
                 // Make Battery start another read while the other controllers have commands pending.
                 auto changed = QDBusMessage::createSignal("/org/freedesktop/UPower/devices/DisplayDevice",
@@ -130,9 +192,10 @@ public:
                 if (!connection.send(changed))
                     qFatal("Could not invalidate fixture battery properties");
             }
-            const bool firstCall = !pending.contains(member);
-            pending.insert(member);
-            if (firstCall && pending.size() == 5) {
+            const QString key = path + QLatin1Char('.') + member;
+            const bool firstCall = !pending.contains(key);
+            pending.insert(key);
+            if (firstCall && pending.size() == 6) {
                 // Release the names while the original connection still holds the calls open.
                 QTimer::singleShot(0, this, [this] {
                     for (const auto &name : names)
@@ -156,6 +219,7 @@ private:
 
     QDBusConnection bus;
     bool replacement;
+    bool replacementConnected = false;
     QSet<QString> pending;
 };
 
@@ -167,6 +231,8 @@ int main(int argc, char **argv)
     qDBusRegisterMetaType<QList<QVariantMap>>();
     qDBusRegisterMetaType<VaultInfo>();
     qDBusRegisterMetaType<QList<VaultInfo>>();
+    qDBusRegisterMetaType<InterfaceMap>();
+    qDBusRegisterMetaType<ManagedObjectMap>();
 
     Services first("first");
     Services replacement("replacement", true);

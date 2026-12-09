@@ -10,6 +10,7 @@ Item {
     id: popup
 
     required property QtObject battery
+    required property QtObject bluetooth
     required property QtObject brightness
     required property QtObject nightLight
     required property QtObject powerProfile
@@ -33,6 +34,12 @@ Item {
                 stackView.push(batterySubViewComponent)
             } else if (stackView.currentItem && stackView.currentItem.objectName !== "batterySubView") {
                 stackView.replace(batterySubViewComponent)
+            }
+        } else if (activeSubView === "bluetooth") {
+            if (stackView.depth === 1) {
+                stackView.push(bluetoothSubViewComponent)
+            } else if (stackView.currentItem && stackView.currentItem.objectName !== "bluetoothSubView") {
+                stackView.replace(bluetoothSubViewComponent)
             }
         } else if (stackView.depth > 1) {
             stackView.pop(null)
@@ -98,7 +105,77 @@ Item {
                 columns: 2
                 columnSpacing: Kirigami.Units.smallSpacing
                 rowSpacing: Kirigami.Units.smallSpacing
-                visible: popup.nightLight.available
+                visible: popup.nightLight.available || popup.bluetooth.available
+
+                RowLayout {
+                    id: bluetoothTile
+                    objectName: "bluetoothTile"
+                    Layout.fillWidth: true
+                    visible: popup.bluetooth.available
+                    spacing: 2
+
+                    PlasmaComponents.Button {
+                        id: bluetoothPowerButton
+                        objectName: "bluetoothPowerButton"
+                        Layout.fillHeight: true
+                        checkable: true
+                        checked: popup.bluetooth.powered
+                        icon.name: popup.bluetooth.powered
+                            ? "network-bluetooth-activated-symbolic"
+                            : "network-bluetooth-offline-symbolic"
+                        icon.color: checked ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                        Accessible.name: qsTr("Toggle Bluetooth")
+                        onClicked: popup.bluetooth.togglePower()
+                    }
+
+                    PlasmaComponents.Button {
+                        id: bluetoothSubViewButton
+                        objectName: "bluetoothSubViewButton"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Accessible.name: qsTr("Bluetooth")
+                        Accessible.description: bluetoothStatusLabel.text
+                        onClicked: popup.subViewRequested("bluetooth")
+
+                        contentItem: RowLayout {
+                            spacing: Kirigami.Units.smallSpacing
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+
+                                PlasmaComponents.Label {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Bluetooth")
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+
+                                PlasmaComponents.Label {
+                                    id: bluetoothStatusLabel
+                                    objectName: "bluetoothStatus"
+                                    Layout.fillWidth: true
+                                    text: {
+                                        if (!popup.bluetooth.powered)
+                                            return qsTr("Off")
+                                        if (popup.bluetooth.connectedCount > 0)
+                                            return qsTr("%1 connected").arg(popup.bluetooth.connectedCount)
+                                        return qsTr("On")
+                                    }
+                                    color: Kirigami.Theme.disabledTextColor
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Kirigami.Icon {
+                                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                Layout.preferredHeight: Layout.preferredWidth
+                                source: "go-next-symbolic"
+                                isMask: true
+                            }
+                        }
+                    }
+                }
 
                 PlasmaComponents.Button {
                     id: nightLightTile
@@ -222,7 +299,8 @@ Item {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                visible: !popup.battery.available && !popup.brightness.available
+                visible: !popup.battery.available && !popup.bluetooth.available
+                    && !popup.brightness.available
                     && !popup.nightLight.available && !popup.powerProfile.available
                     && vaultSection.count === 0
                 text: qsTr("No controls available")
@@ -236,6 +314,16 @@ Item {
         BatterySubView {
             battery: popup.battery
             powerProfile: popup.powerProfile
+            onBackRequested: popup.subViewRequested("")
+            onSettingsRequested: kcm => popup.settingsRequested(kcm)
+        }
+    }
+
+    Component {
+        id: bluetoothSubViewComponent
+
+        BluetoothSubView {
+            bluetooth: popup.bluetooth
             onBackRequested: popup.subViewRequested("")
             onSettingsRequested: kcm => popup.settingsRequested(kcm)
         }

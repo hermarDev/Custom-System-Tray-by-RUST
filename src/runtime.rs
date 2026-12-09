@@ -8,6 +8,7 @@ use tokio::{
 
 use crate::{
     battery::{Battery, upower::UPower, watch_battery},
+    bluetooth::{BluetoothCommand, BluetoothState, bluez::BlueZ, watch_bluetooth},
     brightness::{Command, Display, powerdevil::PowerDevil, watch_brightness},
     night_light::{NightLight, kwin::KWinNightLight, watch_night_light},
     power_profile::{PowerProfile, Profile, ppd::PowerProfilesDaemon, watch_power_profiles},
@@ -17,6 +18,8 @@ use crate::{
 pub(crate) struct Background {
     pub runtime: Runtime,
     pub battery: watch::Receiver<Option<Battery>>,
+    pub bluetooth: watch::Receiver<Option<BluetoothState>>,
+    pub bluetooth_commands: mpsc::Sender<BluetoothCommand>,
     pub brightness: watch::Receiver<Vec<Display>>,
     pub brightness_commands: mpsc::Sender<Command>,
     pub power_profile: watch::Receiver<Option<PowerProfile>>,
@@ -85,9 +88,23 @@ pub(crate) fn background() -> Option<&'static Background> {
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
             });
+
+            let (bluetooth_status, bluetooth) = watch::channel(None);
+            let (bluetooth_commands, mut bt_commands) = mpsc::channel(16);
+            runtime.spawn(async move {
+                loop {
+                    if let Ok(service) = BlueZ::connect().await {
+                        while bt_commands.try_recv().is_ok() {}
+                        watch_bluetooth(service, bluetooth_status.clone(), &mut bt_commands).await;
+                    }
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            });
             Some(Background {
                 runtime,
                 battery,
+                bluetooth,
+                bluetooth_commands,
                 brightness,
                 brightness_commands,
                 power_profile,

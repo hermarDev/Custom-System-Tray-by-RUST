@@ -6,6 +6,7 @@ fn main() {
         QmlModule::new("dev.hermar.customtray").plugin_type(PluginType::Dynamic),
     )
     .file("src/battery_controller.rs")
+    .file("src/bluetooth_controller.rs")
     .file("src/brightness_controller.rs")
     .file("src/night_light_controller.rs")
     .file("src/power_profile_controller.rs")

@@ -6,13 +6,14 @@ TestCase {
     name: "ServiceReattachment"
 
     BatteryController { id: battery }
+    BluetoothController { id: bluetooth }
     BrightnessController { id: brightness }
     NightLightController { id: nightLight }
     PowerProfileController { id: powerProfile }
     VaultController { id: vault }
 
     function test_allSubsystemsReattachAfterTheirOwnersExit() {
-        const controllers = [battery, brightness, nightLight, powerProfile, vault]
+        const controllers = [battery, bluetooth, brightness, nightLight, powerProfile, vault]
         for (const controller of controllers)
             compare(controller.available, false)
 
@@ -20,22 +21,28 @@ TestCase {
         for (const controller of controllers)
             tryCompare(controller, "available", true)
         compare(battery.percentage, 64)
+        compare(bluetooth.devices.length, 1)
+        compare(bluetooth.devices[0].name, "First Headset")
+        compare(bluetooth.devices[0].batteryPercentage, 64)
         compare(brightness.displays[0].brightness, 64)
         compare(nightLight.currentTemperature, 4200)
         compare(powerProfile.activeProfile, "balanced")
         compare(vault.entries[0].name, "First vault")
 
-        // The fixture releases all five names once each controller has a pending call.
+        // The fixture releases all six names once each controller has a pending call.
+        bluetooth.setPowered(false)
         brightness.setBrightness(brightness.displays[0].id, 50)
         nightLight.toggleInhibition()
         powerProfile.requestProfile("performance")
         vault.closeVault(vault.entries[0].device)
         tryVerify(() => controllers.every(controller => !controller.available), 1500,
                   "All controllers should hide while the first owner's calls are pending")
+        compare(bluetooth.devices.length, 0)
         compare(brightness.displays.length, 0)
         compare(vault.entries.length, 0)
 
         // Commands queued while offline must be drained before attaching to the replacement owner.
+        bluetooth.setPowered(false)
         powerProfile.requestProfile("power-saver")
         vault.closeVault("/vault")
 
@@ -43,6 +50,11 @@ TestCase {
         tryVerify(() => controllers.every(controller => controller.available), 1500,
                   "All controllers should hydrate from the replacement owner")
         compare(battery.percentage, 82)
+        compare(bluetooth.devices.length, 1)
+        compare(bluetooth.devices[0].name, "Replacement Headset")
+        compare(bluetooth.devices[0].batteryPercentage, -1)
+        bluetooth.connectDevice(bluetooth.devices[0].path)
+        tryVerify(() => bluetooth.devices.length === 1 && bluetooth.devices[0].batteryPercentage === 82, 1500)
         compare(brightness.displays[0].brightness, 82)
         compare(nightLight.currentTemperature, 5200)
         compare(nightLight.inhibitionHeld, false)
@@ -54,7 +66,7 @@ TestCase {
         nightLight.toggleInhibition()
         tryCompare(nightLight, "available", false, 1500)
         compare(nightLight.inhibitionHeld, false)
-        for (const controller of [battery, brightness, powerProfile, vault])
+        for (const controller of [battery, bluetooth, brightness, powerProfile, vault])
             verify(controller.available)
     }
 }
