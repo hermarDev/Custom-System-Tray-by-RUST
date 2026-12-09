@@ -12,6 +12,7 @@ Item {
     required property QtObject audio
     required property QtObject battery
     required property QtObject brightness
+    required property QtObject dnd
     required property QtObject nightLight
     required property QtObject powerProfile
     required property QtObject vault
@@ -112,7 +113,7 @@ Item {
                 columns: 2
                 columnSpacing: Kirigami.Units.smallSpacing
                 rowSpacing: Kirigami.Units.smallSpacing
-                visible: popup.network.available || popup.nightLight.available
+                visible: popup.network.available || popup.nightLight.available || popup.dnd.available
 
                 RowLayout {
                     id: networkTile
@@ -293,6 +294,59 @@ Item {
                         }
                     }
                 }
+
+                PlasmaComponents.Button {
+                    id: dndTile
+                    objectName: "dndTile"
+                    Layout.fillWidth: true
+                    visible: popup.dnd.available
+                    checkable: true
+                    checked: popup.dnd.inhibited
+                    Accessible.name: qsTr("Do Not Disturb")
+                    Accessible.description: dndStatusLabel.text
+                    onClicked: popup.dnd.toggle()
+
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Kirigami.Icon {
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                            Layout.preferredHeight: Layout.preferredWidth
+                            source: popup.dnd.inhibited
+                                ? "notifications-disabled-symbolic"
+                                : "notifications-symbolic"
+                            isMask: true
+                            color: popup.dnd.inhibited
+                                ? Kirigami.Theme.highlightColor
+                                : Kirigami.Theme.textColor
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            PlasmaComponents.Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Do Not Disturb")
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+
+                            PlasmaComponents.Label {
+                                id: dndStatusLabel
+                                objectName: "dndStatus"
+                                Layout.fillWidth: true
+                                text: {
+                                    if (!popup.dnd.inhibited)
+                                        return qsTr("Off")
+                                    return popup.dnd.manual ? qsTr("On") : qsTr("Inhibited")
+                                }
+                                color: Kirigami.Theme.disabledTextColor
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
             }
 
             BrightnessSection {
@@ -373,7 +427,7 @@ Item {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 visible: !popup.audio.available && !popup.battery.available && !popup.brightness.available
-                    && !popup.nightLight.available && !popup.powerProfile.available
+                    && !popup.dnd.available && !popup.nightLight.available && !popup.powerProfile.available
                     && !popup.network.available && vaultSection.count === 0
                 text: qsTr("No controls available")
             }

@@ -32,6 +32,10 @@ PlasmoidItem {
         id: brightnessController
     }
 
+    DndController {
+        id: dndController
+    }
+
     NightLightController {
         id: nightLightController
     }
@@ -52,6 +56,7 @@ PlasmoidItem {
         audio: audioController
         battery: batteryController
         brightness: brightnessController
+        dnd: dndController
         nightLight: nightLightController
         powerProfile: powerProfileController
         vault: vaultController
@@ -67,6 +72,7 @@ PlasmoidItem {
         audio: audioController
         battery: batteryController
         brightness: brightnessController
+        dnd: dndController
         nightLight: nightLightController
         powerProfile: powerProfileController
         vault: vaultController

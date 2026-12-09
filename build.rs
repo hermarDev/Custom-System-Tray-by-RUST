@@ -8,6 +8,7 @@ fn main() {
     .file("src/audio_controller.rs")
     .file("src/battery_controller.rs")
     .file("src/brightness_controller.rs")
+    .file("src/dnd_controller.rs")
     .file("src/network_controller.rs")
     .file("src/night_light_controller.rs")
     .file("src/power_profile_controller.rs")

@@ -10,6 +10,7 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QSet>
+#include <QTemporaryDir>
 #include <QTimer>
 
 struct VaultInfo {
@@ -40,7 +41,8 @@ const QDBusArgument &operator>>(const QDBusArgument &argument, VaultInfo &vault)
 
 const QStringList names = {
     "org.freedesktop.UPower", "org.kde.ScreenBrightness", "org.kde.KWin.NightLight",
-    "org.freedesktop.UPower.PowerProfiles", "org.kde.kded6", "org.freedesktop.NetworkManager"
+    "org.freedesktop.UPower.PowerProfiles", "org.kde.kded6", "org.freedesktop.NetworkManager",
+    "org.freedesktop.Notifications"
 };
 
 class Services : public QDBusVirtualObject {
@@ -162,6 +164,10 @@ public:
             result = QVariant::fromValue(settings);
         } else if (member == "Get" && path == "/org/kde/ScreenBrightness") {
             result = QVariant::fromValue(QDBusVariant(QStringList{"panel"}));
+        } else if (member == "Get" && path == "/org/freedesktop/Notifications") {
+            result = QVariant::fromValue(QDBusVariant(replacement));
+        } else if (member == "Inhibit" && path == "/org/freedesktop/Notifications") {
+            qFatal("DndController must never call org.freedesktop.Notifications.Inhibit");
         } else if (member == "availableDevices" && path == "/modules/plasmavault") {
             result = QVariant::fromValue(QList<VaultInfo>{{replacement ? "Replacement vault" : "First vault"}});
         } else if (member == "hasOpenVaults" && path == "/modules/plasmavault") {
@@ -239,12 +245,17 @@ int main(int argc, char **argv)
     qDBusRegisterMetaType<VaultInfo>();
     qDBusRegisterMetaType<QList<VaultInfo>>();
 
+    QTemporaryDir tempConfig;
+    if (!tempConfig.isValid())
+        qFatal("Could not create temporary XDG_CONFIG_HOME");
+
     Services first("first");
     Services replacement("replacement", true);
     QProcess qml;
     qml.setProcessChannelMode(QProcess::MergedChannels);
     auto environment = QProcessEnvironment::systemEnvironment();
     environment.insert("DBUS_SYSTEM_BUS_ADDRESS", environment.value("DBUS_SESSION_BUS_ADDRESS"));
+    environment.insert("XDG_CONFIG_HOME", tempConfig.path());
     qml.setProcessEnvironment(environment);
     QObject::connect(&qml, &QProcess::readyReadStandardOutput, &app, [&] {
         while (qml.canReadLine()) {
