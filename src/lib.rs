@@ -1,4 +1,8 @@
 #[cfg(any(feature = "qt-plugin", test))]
+mod audio;
+#[cfg(feature = "qt-plugin")]
+mod audio_controller;
+#[cfg(any(feature = "qt-plugin", test))]
 mod battery;
 #[cfg(feature = "qt-plugin")]
 mod battery_controller;

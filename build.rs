@@ -5,6 +5,7 @@ fn main() {
     let builder = CxxQtBuilder::new_qml_module(
         QmlModule::new("dev.hermar.customtray").plugin_type(PluginType::Dynamic),
     )
+    .file("src/audio_controller.rs")
     .file("src/battery_controller.rs")
     .file("src/brightness_controller.rs")
     .file("src/network_controller.rs")

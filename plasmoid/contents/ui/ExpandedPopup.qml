@@ -9,6 +9,7 @@ import org.kde.plasma.components as PlasmaComponents
 Item {
     id: popup
 
+    required property QtObject audio
     required property QtObject battery
     required property QtObject brightness
     required property QtObject nightLight
@@ -40,6 +41,12 @@ Item {
                 stackView.push(networkSubViewComponent)
             } else if (stackView.currentItem && stackView.currentItem.objectName !== "networkSubView") {
                 stackView.replace(networkSubViewComponent)
+            }
+        } else if (activeSubView === "audio") {
+            if (stackView.depth === 1) {
+                stackView.push(audioSubViewComponent)
+            } else if (stackView.currentItem && stackView.currentItem.objectName !== "audioSubView") {
+                stackView.replace(audioSubViewComponent)
             }
         } else if (stackView.depth > 1) {
             stackView.pop(null)
@@ -292,6 +299,11 @@ Item {
                 brightness: popup.brightness
             }
 
+            AudioSection {
+                audio: popup.audio
+                onSubViewRequested: subView => popup.subViewRequested(subView)
+            }
+
             PlasmaComponents.Button {
                 id: batteryCard
                 objectName: "batteryCard"
@@ -360,11 +372,21 @@ Item {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                visible: !popup.battery.available && !popup.brightness.available
+                visible: !popup.audio.available && !popup.battery.available && !popup.brightness.available
                     && !popup.nightLight.available && !popup.powerProfile.available
                     && !popup.network.available && vaultSection.count === 0
                 text: qsTr("No controls available")
             }
+        }
+    }
+
+    Component {
+        id: audioSubViewComponent
+
+        AudioSubView {
+            audio: popup.audio
+            onBackRequested: popup.subViewRequested("")
+            onSettingsRequested: kcm => popup.settingsRequested(kcm)
         }
     }
 

@@ -20,6 +20,10 @@ PlasmoidItem {
             activeSubView = ""
     }
 
+    AudioController {
+        id: audioController
+    }
+
     BatteryController {
         id: batteryController
     }
@@ -45,6 +49,7 @@ PlasmoidItem {
     }
 
     compactRepresentation: CompactStrip {
+        audio: audioController
         battery: batteryController
         brightness: brightnessController
         nightLight: nightLightController
@@ -59,6 +64,7 @@ PlasmoidItem {
     }
 
     fullRepresentation: ExpandedPopup {
+        audio: audioController
         battery: batteryController
         brightness: brightnessController
         nightLight: nightLightController
