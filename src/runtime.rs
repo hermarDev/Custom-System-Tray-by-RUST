@@ -10,6 +10,7 @@ use crate::{
     audio::{AudioCommand, AudioState, pulse::PulseAudioBackend, run_audio_loop},
     battery::{Battery, upower::UPower, watch_battery},
     brightness::{Command, Display, powerdevil::PowerDevil, watch_brightness},
+    network::{NetworkCommand, NetworkStatus, networkmanager::NetworkManager, watch_network},
     night_light::{NightLight, kwin::KWinNightLight, watch_night_light},
     power_profile::{PowerProfile, Profile, ppd::PowerProfilesDaemon, watch_power_profiles},
     vault::{VaultRequest, Vaults, plasma::PlasmaVault, watch_vaults},
@@ -22,6 +23,8 @@ pub(crate) struct Background {
     pub battery: watch::Receiver<Option<Battery>>,
     pub brightness: watch::Receiver<Vec<Display>>,
     pub brightness_commands: mpsc::Sender<Command>,
+    pub network: watch::Receiver<Option<NetworkStatus>>,
+    pub network_commands: mpsc::Sender<NetworkCommand>,
     pub power_profile: watch::Receiver<Option<PowerProfile>>,
     pub profile_requests: watch::Sender<Option<Profile>>,
     pub vaults: watch::Receiver<Option<Vaults>>,
@@ -101,6 +104,18 @@ pub(crate) fn background() -> Option<&'static Background> {
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
             });
+
+            let (network_status, network) = watch::channel(None);
+            let (network_commands, mut net_cmds) = mpsc::channel(16);
+            runtime.spawn(async move {
+                loop {
+                    if let Ok(service) = NetworkManager::connect().await {
+                        while net_cmds.try_recv().is_ok() {}
+                        watch_network(service, network_status.clone(), &mut net_cmds).await;
+                    }
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            });
             Some(Background {
                 runtime,
                 audio,
@@ -108,6 +123,8 @@ pub(crate) fn background() -> Option<&'static Background> {
                 battery,
                 brightness,
                 brightness_commands,
+                network,
+                network_commands,
                 power_profile,
                 profile_requests,
                 vaults,

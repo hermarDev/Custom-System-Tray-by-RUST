@@ -14,6 +14,7 @@ GridLayout {
     required property QtObject nightLight
     required property QtObject powerProfile
     required property QtObject vault
+    required property QtObject network
     property bool vertical: false
     property bool expanded: false
     property string activeSubView: ""
@@ -167,6 +168,32 @@ GridLayout {
         visible: strip.vault.available && strip.vault.hasOpenVaults
         source: "plasmavault-symbolic"
         color: Kirigami.Theme.highlightColor
+    }
+
+    PlasmaComponents.ToolButton {
+        id: networkButton
+        objectName: "networkButton"
+        visible: strip.network.available
+        focusPolicy: Qt.TabFocus
+        padding: 0
+        leftPadding: strip.vertical ? 0 : Kirigami.Units.smallSpacing
+        rightPadding: leftPadding
+        Accessible.name: strip.network.connected && strip.network.activeSsid.length > 0
+            ? qsTr("Wi-Fi %1").arg(strip.network.activeSsid)
+            : qsTr("Wi-Fi")
+        Accessible.checkable: true
+        Accessible.checked: strip.expanded && strip.activeSubView === "network"
+        onPressed: strip.capturePressState()
+        onClicked: strip.activateTarget("network")
+
+        contentItem: StripIcon {
+            objectName: "networkIndicatorIcon"
+            source: strip.network.iconName
+            fallback: "network-wireless-symbolic"
+            color: strip.network.connected || strip.network.hotspotActive
+                ? Kirigami.Theme.highlightColor
+                : Kirigami.Theme.textColor
+        }
     }
 
     PlasmaComponents.ToolButton {

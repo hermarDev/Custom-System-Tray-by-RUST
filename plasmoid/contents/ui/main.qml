@@ -44,6 +44,10 @@ PlasmoidItem {
         id: vaultController
     }
 
+    NetworkController {
+        id: networkController
+    }
+
     compactRepresentation: CompactStrip {
         audio: audioController
         battery: batteryController
@@ -51,6 +55,7 @@ PlasmoidItem {
         nightLight: nightLightController
         powerProfile: powerProfileController
         vault: vaultController
+        network: networkController
         vertical: tray.Plasmoid.formFactor === PlasmaCore.Types.Vertical
         expanded: tray.expanded
         activeSubView: tray.activeSubView
@@ -65,6 +70,7 @@ PlasmoidItem {
         nightLight: nightLightController
         powerProfile: powerProfileController
         vault: vaultController
+        network: networkController
         activeSubView: tray.activeSubView
         pinned: tray.popupPinned
         onPinnedChanged: tray.popupPinned = pinned
