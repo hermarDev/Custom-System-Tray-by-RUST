@@ -16,9 +16,24 @@ Item {
         property string iconName: "battery-good-symbolic"
     }
 
+    QtObject {
+        id: fakePowerProfile
+        property bool available: true
+        property string activeProfile: "balanced"
+        property var availableProfiles: ["power-saver", "balanced", "performance"]
+        property string performanceDegraded: ""
+        property bool hasHolds: false
+        property string requestedProfile: ""
+
+        function requestProfile(profile) {
+            requestedProfile = profile
+        }
+    }
+
     Tray.CompactStrip {
         id: strip
         battery: fakeBattery
+        powerProfile: fakePowerProfile
         onExpansionRequested: value => expanded = value
     }
 
@@ -26,6 +41,7 @@ Item {
         id: popup
         y: strip.height
         battery: fakeBattery
+        powerProfile: fakePowerProfile
         visible: strip.expanded
     }
 
@@ -39,8 +55,38 @@ Item {
             fakeBattery.state = 2
             fakeBattery.timeToEmpty = 5400
             fakeBattery.timeToFull = 0
+            fakePowerProfile.available = true
+            fakePowerProfile.activeProfile = "balanced"
+            fakePowerProfile.availableProfiles = ["power-saver", "balanced", "performance"]
+            fakePowerProfile.requestedProfile = ""
+            fakePowerProfile.performanceDegraded = ""
+            fakePowerProfile.hasHolds = false
             strip.expanded = false
             strip.vertical = false
+        }
+
+        function test_powerProfileSelectorWaitsForServiceConfirmation() {
+            strip.expanded = true
+            const saver = findChild(popup, "profile-power-saver")
+            const balanced = findChild(popup, "profile-balanced")
+            const performance = findChild(popup, "profile-performance")
+            verify(saver && balanced && performance)
+            compare(saver.icon.name, "battery-profile-powersave-symbolic")
+            compare(balanced.icon.name, "battery-profile-balanced-symbolic")
+            compare(performance.icon.name, "battery-profile-performance-symbolic")
+            verify(balanced.checked)
+
+            mouseClick(performance)
+            compare(fakePowerProfile.requestedProfile, "performance")
+            verify(balanced.checked)
+            verify(!performance.checked)
+
+            fakePowerProfile.activeProfile = "performance"
+            verify(performance.checked)
+            verify(!balanced.checked)
+
+            fakePowerProfile.availableProfiles = ["power-saver", "balanced"]
+            verify(!performance.visible)
         }
 
         function test_leftClickTogglesExpandedPopup() {
@@ -55,6 +101,7 @@ Item {
 
         function test_popupShowsLiveBatteryDetailsAndHidesWhenUnavailable() {
             strip.expanded = true
+            fakePowerProfile.available = false
             const heading = findChild(popup, "batteryHeading")
             const state = findChild(popup, "batteryState")
             const timeToEmpty = findChild(popup, "timeToEmpty")
@@ -86,6 +133,36 @@ Item {
             verify(empty.visible)
         }
 
+        function test_powerProfileBadgesAndUnavailablePopup() {
+            fakeBattery.available = false
+            strip.expanded = true
+            const degraded = findChild(popup, "profileDegraded")
+            const hold = findChild(popup, "profileHold")
+            const empty = findChild(popup, "emptyState")
+            const balanced = findChild(popup, "profile-balanced")
+            verify(degraded && hold)
+            verify(!degraded.visible)
+            verify(!hold.visible)
+            verify(!empty.visible)
+
+            fakePowerProfile.performanceDegraded = "lap-detected"
+            verify(degraded.visible)
+            verify(!hold.visible)
+
+            fakePowerProfile.hasHolds = true
+            verify(degraded.visible)
+            verify(hold.visible)
+
+            fakePowerProfile.performanceDegraded = ""
+            verify(!degraded.visible)
+            verify(hold.visible)
+
+            fakePowerProfile.available = false
+            verify(!hold.visible)
+            verify(!balanced.visible)
+            verify(empty.visible)
+        }
+
         function test_compactStripShowsBatteryOrDesktopFallback() {
             const icon = findChild(strip, "indicatorIcon")
             const percentage = findChild(strip, "stripPercentage")
@@ -102,6 +179,26 @@ Item {
             strip.vertical = false
             verify(!percentage.visible)
             verify(strip.visible)
+        }
+
+        function test_compactStripShowsOnlyNonBalancedPowerProfiles() {
+            const batteryIcon = findChild(strip, "indicatorIcon")
+            const profileIcon = findChild(strip, "powerProfileIcon")
+            verify(profileIcon)
+            verify(!profileIcon.visible)
+
+            fakePowerProfile.activeProfile = "power-saver"
+            verify(profileIcon.visible)
+            compare(profileIcon.source, "battery-profile-powersave-symbolic")
+            tryVerify(() => profileIcon.x > batteryIcon.x)
+
+            fakePowerProfile.activeProfile = "performance"
+            compare(profileIcon.source, "battery-profile-performance-symbolic")
+            strip.vertical = true
+            tryVerify(() => profileIcon.y > batteryIcon.y)
+
+            fakePowerProfile.available = false
+            verify(!profileIcon.visible)
         }
     }
 }

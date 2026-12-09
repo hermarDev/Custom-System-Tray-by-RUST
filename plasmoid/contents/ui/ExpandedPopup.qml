@@ -9,6 +9,7 @@ Item {
     id: popup
 
     required property QtObject battery
+    required property QtObject powerProfile
 
     implicitWidth: Math.max(content.implicitWidth + 2 * Kirigami.Units.largeSpacing,
                             12 * Kirigami.Units.gridUnit)
@@ -66,9 +67,61 @@ Item {
             text: qsTr("Time to full: %1").arg(popup.durationText(popup.battery.timeToFull))
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            visible: popup.powerProfile.available
+            spacing: 0
+
+            Repeater {
+                model: [
+                    { profile: "power-saver", label: qsTr("Power Saver"), iconName: "battery-profile-powersave-symbolic" },
+                    { profile: "balanced", label: qsTr("Balanced"), iconName: "battery-profile-balanced-symbolic" },
+                    { profile: "performance", label: qsTr("Performance"), iconName: "battery-profile-performance-symbolic" }
+                ]
+
+                PlasmaComponents.Button {
+                    required property var modelData
+
+                    objectName: "profile-" + modelData.profile
+                    Layout.fillWidth: true
+                    visible: popup.powerProfile.availableProfiles.includes(modelData.profile)
+                    text: modelData.label
+                    icon.name: modelData.iconName
+                    icon.color: checked ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                    checked: popup.powerProfile.activeProfile === modelData.profile
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.checkable: true
+                    Accessible.checked: checked
+                    onClicked: popup.powerProfile.requestProfile(modelData.profile)
+                }
+            }
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "profileDegraded"
+            Layout.fillWidth: true
+            visible: popup.powerProfile.available && popup.powerProfile.performanceDegraded.length > 0
+            type: Kirigami.MessageType.Warning
+            text: {
+                switch (popup.powerProfile.performanceDegraded) {
+                case "lap-detected": return qsTr("Performance reduced while the device is on your lap")
+                case "high-operating-temperature": return qsTr("Performance reduced due to high temperature")
+                default: return qsTr("Performance reduced")
+                }
+            }
+        }
+
+        Kirigami.InlineMessage {
+            objectName: "profileHold"
+            Layout.fillWidth: true
+            visible: popup.powerProfile.available && popup.powerProfile.hasHolds
+            type: Kirigami.MessageType.Information
+            text: qsTr("An application is holding a power profile")
+        }
+
         PlasmaComponents.Label {
             objectName: "emptyState"
-            visible: !popup.battery.available
+            visible: !popup.battery.available && !popup.powerProfile.available
             text: qsTr("No controls available")
         }
     }
