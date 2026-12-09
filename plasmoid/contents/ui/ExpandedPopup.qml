@@ -442,7 +442,7 @@ Item {
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
                             Layout.preferredHeight: Layout.preferredWidth
                             source: "airplane-mode-symbolic"
-                            fallback: "network-wireless-offline-symbolic"
+                            fallback: "network-wireless-disconnected-symbolic"
                             isMask: true
                             color: popup.airplaneMode.active ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
                         }

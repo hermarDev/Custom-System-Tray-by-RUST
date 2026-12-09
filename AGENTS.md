@@ -18,4 +18,4 @@ Run `./scripts/check.sh` after code changes (`cargo fmt`, `cargo test --locked`,
 
 ### Research
 
-Consult `docs/research/plasma-6-8-cxx-qt.md`, `docs/research/dbus-session-kde.md`, or `docs/research/dbus-system-power.md` before changing Plasma packaging, `cxx-qt` bindings, or D-Bus contracts.
+Consult `docs/research/plasma-6-8-cxx-qt.md`, `docs/research/dbus-session-kde.md`, `docs/research/dbus-system-power.md`, `docs/research/audio-pipewire-plasma.md`, `docs/research/dbus-network-bluetooth.md`, or `docs/research/dbus-dnd-power-actions.md` before changing Plasma packaging, `cxx-qt` bindings, PipeWire audio, or D-Bus contracts.
