@@ -49,6 +49,7 @@ impl KWinNightLight {
             property_changes,
         })
     }
+
     async fn owner(&self) -> zbus::Result<Option<OwnedUniqueName>> {
         let bus = DBusProxy::new(&self.connection).await?;
         match bus.get_name_owner(SERVICE.try_into()?).await {

@@ -54,8 +54,9 @@ pub(crate) async fn watch_night_light(
         let snapshot = kwin.snapshot().await;
         let retry_snapshot = snapshot.is_err();
         let snapshot = snapshot.ok().flatten();
-        if let (Some((owner, _)), Some((holder, cookie))) = (&snapshot, &held)
-            && owner != holder
+        if let Some((holder, cookie)) = &held
+            && !retry_snapshot
+            && snapshot.as_ref().is_none_or(|(owner, _)| owner != holder)
         {
             let released = kwin.uninhibit(holder, *cookie).await;
             held = None;

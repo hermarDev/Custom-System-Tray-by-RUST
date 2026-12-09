@@ -7,7 +7,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [dependencies]
-futures-util = "0.3"
+futures-util = { version = "0.3", optional = true }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 zbus = { version = "5", default-features = false, features = ["tokio"] }
 cxx = { version = "1", optional = true }
@@ -18,4 +18,4 @@ cxx-qt-lib = { version = "0.10", optional = true }
 cxx-qt-build = { version = "0.10", optional = true }
 
 [features]
-qt-plugin = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build"]
+qt-plugin = ["dep:cxx", "dep:cxx-qt", "dep:cxx-qt-lib", "dep:cxx-qt-build", "dep:futures-util"]

@@ -1,3 +1,5 @@
+#include <cstdio>
+
 #include <QCoreApplication>
 #include <QDBusArgument>
 #include <QDBusConnection>
@@ -65,6 +67,7 @@ public:
         const int level = replacement ? 82 : 64;
         const auto path = message.path();
         const auto member = message.member();
+        const auto interface = message.interface();
         QVariant result;
         if (member == "GetAll") {
             if (path == "/org/freedesktop/UPower/devices/DisplayDevice") {
@@ -104,10 +107,17 @@ public:
             return true;
         }
 
-        if (!replacement && (member == "inhibit" || member == "SetBrightness"
-                             || member == "Set" || member == "closeVault"
-                             || (member == "GetAll" && !pending.isEmpty()
-                                 && path == "/org/freedesktop/UPower/devices/DisplayDevice"))) {
+        const bool pendingNightLight = member == "inhibit" && interface == "org.kde.KWin.NightLight"
+            && path == "/org/kde/KWin/NightLight";
+        const bool pendingBrightness = member == "SetBrightness" && interface == "org.kde.ScreenBrightness.Display"
+            && path == "/org/kde/ScreenBrightness/panel";
+        const bool pendingProfile = member == "Set" && interface == "org.freedesktop.DBus.Properties"
+            && path == "/org/freedesktop/UPower/PowerProfiles";
+        const bool pendingVault = member == "closeVault" && interface == "org.kde.plasmavault"
+            && path == "/modules/plasmavault";
+        const bool pendingBattery = member == "GetAll" && interface == "org.freedesktop.DBus.Properties"
+            && !pending.isEmpty() && path == "/org/freedesktop/UPower/devices/DisplayDevice";
+        if (!replacement && (pendingNightLight || pendingBrightness || pendingProfile || pendingVault || pendingBattery)) {
             if (pending.isEmpty()) {
                 // Make Battery start another read while the other controllers have commands pending.
                 auto changed = QDBusMessage::createSignal("/org/freedesktop/UPower/devices/DisplayDevice",
@@ -148,8 +158,8 @@ private:
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
-    if (argc != 3)
-        return 2;
+    if (argc != 3 || qEnvironmentVariableIsEmpty("DBUS_SESSION_BUS_ADDRESS"))
+        qFatal("Run this fixture with dbus-run-session and supply the QML test runner and test directory");
     qDBusRegisterMetaType<QList<QVariantMap>>();
     qDBusRegisterMetaType<VaultInfo>();
     qDBusRegisterMetaType<QList<VaultInfo>>();

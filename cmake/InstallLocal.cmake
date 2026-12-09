@@ -7,5 +7,6 @@ execute_process(
     COMMAND "${CMAKE_COMMAND}" --install "${BUILD_DIR}" --config "${BUILD_CONFIG}"
     COMMAND_ERROR_IS_FATAL ANY
 )
+# file(INSTALL) applies DESTDIR to this absolute destination too.
 file(INSTALL "${BUILD_DIR}/customtray-qml.sh"
     DESTINATION "${config_home}/plasma-workspace/env")

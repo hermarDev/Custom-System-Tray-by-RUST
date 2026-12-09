@@ -176,13 +176,14 @@ async fn hides_without_kwin_and_rehydrates_with_the_replacement_owner() {
 
     session.changes.send(None).await.unwrap();
     assert!(!session.next().await.available);
+    assert_eq!(session.releases.try_recv().unwrap(), (1, 42));
+
     session
         .changes
         .send(Some((2, settings(false, false, 6500))))
         .await
         .unwrap();
     assert!(!session.next().await.available);
-    assert_eq!(session.releases.try_recv().unwrap(), (1, 42));
 
     session
         .changes
