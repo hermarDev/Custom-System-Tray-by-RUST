@@ -74,10 +74,20 @@ ColumnLayout {
             checked: root.activeTab === "inputs"
             onClicked: root.activeTab = "inputs"
         }
+
+        PlasmaComponents.Button {
+            objectName: "appsTab"
+            Layout.fillWidth: true
+            text: qsTr("Apps")
+            checkable: true
+            checked: root.activeTab === "apps"
+            onClicked: root.activeTab = "apps"
+        }
     }
 
     ColumnLayout {
         Layout.fillWidth: true
+        visible: root.activeTab !== "apps"
         spacing: Kirigami.Units.smallSpacing
 
         Repeater {
@@ -177,6 +187,108 @@ ColumnLayout {
             horizontalAlignment: Text.AlignHCenter
             color: Kirigami.Theme.disabledTextColor
             text: root.activeTab === "outputs" ? qsTr("No output devices") : qsTr("No input devices")
+        }
+    }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: root.activeTab === "apps"
+        spacing: Kirigami.Units.smallSpacing
+
+        Repeater {
+            model: root.audio.streams ?? []
+
+            delegate: ColumnLayout {
+                id: streamRow
+
+                required property int index
+                required property var modelData
+                readonly property int streamIndex: modelData?.index ?? -1
+                readonly property string streamName: modelData?.name ?? ""
+                readonly property string streamIconName: modelData?.iconName ?? "audio-x-generic"
+                readonly property int streamVolume: modelData?.volume ?? 0
+                readonly property bool streamMuted: Boolean(modelData?.muted)
+                readonly property bool streamWritable: Boolean(modelData?.volumeWritable)
+
+                objectName: "streamRow" + index
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing / 2
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Kirigami.Icon {
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
+                        Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
+                        source: streamRow.streamIconName
+                        fallback: "audio-x-generic"
+                    }
+
+                    PlasmaComponents.Label {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        text: streamRow.streamName
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.smallSpacing
+
+                    PlasmaComponents.ToolButton {
+                        objectName: "streamMute" + streamRow.index
+                        enabled: streamRow.streamWritable
+                        checkable: true
+                        checked: streamRow.streamMuted
+                        icon.name: root.deviceIconName(true, streamRow.streamVolume, streamRow.streamMuted)
+                        icon.color: streamRow.streamMuted ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                        Accessible.name: streamRow.streamMuted ? qsTr("Unmute") : qsTr("Mute")
+                        onClicked: root.audio.setStreamMute(streamRow.streamIndex, !streamRow.streamMuted)
+                    }
+
+                    PlasmaComponents.Slider {
+                        id: streamSlider
+                        objectName: "streamSlider" + streamRow.index
+                        Layout.fillWidth: true
+                        enabled: streamRow.streamWritable
+                        from: 0
+                        to: 100
+                        stepSize: 1
+                        snapMode: PlasmaComponents.Slider.SnapAlways
+                        Accessible.name: streamRow.streamName
+
+                        Binding on value {
+                            when: !streamSlider.pressed
+                            value: streamRow.streamVolume
+                            restoreMode: Binding.RestoreNone
+                        }
+
+                        onMoved: root.audio.setStreamVolume(streamRow.streamIndex, Math.round(value))
+                    }
+
+                    PlasmaComponents.Label {
+                        id: streamPct
+                        Layout.minimumWidth: streamMetrics.advanceWidth(qsTr("%1%").arg(100))
+                        horizontalAlignment: Text.AlignRight
+                        text: qsTr("%1%").arg(Math.round(streamSlider.value))
+
+                        FontMetrics {
+                            id: streamMetrics
+                            font: streamPct.font
+                        }
+                    }
+                }
+            }
+        }
+
+        PlasmaComponents.Label {
+            objectName: "emptyStreamsLabel"
+            Layout.fillWidth: true
+            visible: (root.audio.streams ?? []).length === 0
+            horizontalAlignment: Text.AlignHCenter
+            color: Kirigami.Theme.disabledTextColor
+            text: qsTr("No applications playing audio")
         }
     }
 

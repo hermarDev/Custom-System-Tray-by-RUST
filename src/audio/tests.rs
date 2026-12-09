@@ -84,6 +84,22 @@ impl AudioBackend for FakeAudioBackend {
             .push(format!("default_source:{name}"));
         true
     }
+
+    async fn set_sink_input_volume(&mut self, index: u32, volume_pa: u32) -> bool {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("stream_vol:{index}:{volume_pa}"));
+        true
+    }
+
+    async fn set_sink_input_mute(&mut self, index: u32, muted: bool) -> bool {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(format!("stream_mute:{index}:{muted}"));
+        true
+    }
 }
 
 #[tokio::test]
@@ -127,6 +143,7 @@ async fn filters_auto_null_and_monitors_and_hydrates_defaults() {
                 monitor_of_sink: None,
             },
         ],
+        ..Default::default()
     };
 
     let (backend, events_tx, _calls) = FakeAudioBackend::new();
@@ -195,6 +212,7 @@ async fn clamps_steps_mutes_switches_defaults_and_coalesces_slider_writes() {
             muted: false,
             monitor_of_sink: None,
         }],
+        ..Default::default()
     };
 
     let (backend, events_tx, calls) = FakeAudioBackend::new();
@@ -392,4 +410,184 @@ async fn clears_stale_state_and_reconnects_with_bounded_backoff() {
     drop(cmd_tx);
     e2.send(AudioEvent::Disconnected).unwrap();
     task.await.unwrap();
+}
+
+#[tokio::test]
+async fn filters_internal_streams_resolves_app_metadata_and_guards_writes() {
+    let (backend, events, calls) = FakeAudioBackend::new();
+    let (status_tx, mut status_rx) = watch::channel(AudioState::default());
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(16);
+
+    let task = tokio::spawn(async move {
+        watch_audio(backend, status_tx, &mut cmd_rx).await;
+    });
+
+    events
+        .send(AudioEvent::Snapshot(AudioSnapshot {
+            clients: vec![
+                RawClient {
+                    index: 10,
+                    name: Some("Firefox Client".into()),
+                    app_name: Some("Firefox".into()),
+                    icon_name: Some("firefox".into()),
+                    ..Default::default()
+                },
+                RawClient {
+                    index: 11,
+                    name: Some("Custom Player".into()),
+                    binary: Some("custom-player".into()),
+                    ..Default::default()
+                },
+                RawClient {
+                    index: 12,
+                    app_id: Some("org.PulseAudio.pavucontrol".into()),
+                    ..Default::default()
+                },
+            ],
+            sink_inputs: vec![
+                RawSinkInput {
+                    index: 1,
+                    name: Some("Playback Stream".into()),
+                    client: Some(10),
+                    volume_pa: 32_768, // 50%
+                    muted: false,
+                    has_volume: true,
+                    volume_writable: true,
+                    ..Default::default()
+                },
+                RawSinkInput {
+                    index: 2,
+                    name: Some("Audio Stream".into()),
+                    client: Some(11),
+                    volume_pa: 98_304, // 150% -> clamped to 100%
+                    muted: true,
+                    has_volume: true,
+                    volume_writable: false,
+                    ..Default::default()
+                },
+                RawSinkInput {
+                    index: 3,
+                    name: Some("bell-window-system".into()),
+                    media_role: Some("event".into()),
+                    has_volume: true,
+                    volume_writable: true,
+                    ..Default::default()
+                },
+                RawSinkInput {
+                    index: 4,
+                    name: Some("pulsesink probe".into()),
+                    has_volume: true,
+                    volume_writable: true,
+                    ..Default::default()
+                },
+                RawSinkInput {
+                    index: 5,
+                    name: Some("Peak detect".into()),
+                    client: Some(12),
+                    has_volume: true,
+                    volume_writable: true,
+                    ..Default::default()
+                },
+                RawSinkInput {
+                    index: 6,
+                    name: Some("GNOME Volume Control".into()),
+                    app_id: Some("org.gnome.VolumeControl".into()),
+                    has_volume: true,
+                    volume_writable: true,
+                    ..Default::default()
+                },
+                RawSinkInput {
+                    index: 7,
+                    name: Some("Unnamed Stream".into()),
+                    volume_pa: PA_VOLUME_NORM,
+                    has_volume: false,
+                    volume_writable: true,
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        }))
+        .unwrap();
+
+    status_rx.changed().await.unwrap();
+    let state = status_rx.borrow().clone();
+    assert_eq!(state.streams.len(), 3);
+
+    assert_eq!(state.streams[0].index, 1);
+    assert_eq!(state.streams[0].name, "Firefox");
+    assert_eq!(state.streams[0].icon_name, "firefox");
+    assert_eq!(state.streams[0].volume, 50);
+    assert!(!state.streams[0].muted);
+    assert!(state.streams[0].volume_writable);
+
+    assert_eq!(state.streams[1].index, 2);
+    assert_eq!(state.streams[1].name, "Custom Player");
+    assert_eq!(state.streams[1].icon_name, "custom-player");
+    assert_eq!(state.streams[1].volume, 100);
+    assert!(state.streams[1].muted);
+    assert!(!state.streams[1].volume_writable);
+
+    assert_eq!(state.streams[2].index, 7);
+    assert_eq!(state.streams[2].name, "Unnamed Stream");
+    assert_eq!(state.streams[2].icon_name, "audio-x-generic");
+    assert!(!state.streams[2].volume_writable);
+
+    // Non-writable streams (index 2: !volume_writable, index 7: !has_volume) must not issue writes.
+    cmd_tx
+        .send(AudioCommand::SetStreamVolume {
+            index: 2,
+            volume: 20,
+        })
+        .await
+        .unwrap();
+    cmd_tx
+        .send(AudioCommand::SetStreamMute {
+            index: 2,
+            muted: false,
+        })
+        .await
+        .unwrap();
+    cmd_tx
+        .send(AudioCommand::SetStreamVolume {
+            index: 7,
+            volume: 20,
+        })
+        .await
+        .unwrap();
+
+    // Writable stream: rapid volume writes coalesce and clamp to 0..=100; mute writes immediately.
+    cmd_tx
+        .send(AudioCommand::SetStreamVolume {
+            index: 1,
+            volume: 40,
+        })
+        .await
+        .unwrap();
+    cmd_tx
+        .send(AudioCommand::SetStreamVolume {
+            index: 1,
+            volume: 140,
+        })
+        .await
+        .unwrap();
+    cmd_tx
+        .send(AudioCommand::SetStreamMute {
+            index: 1,
+            muted: true,
+        })
+        .await
+        .unwrap();
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    drop(cmd_tx);
+    task.await.unwrap();
+
+    let recorded = calls.lock().unwrap().clone();
+    assert_eq!(
+        recorded,
+        vec![
+            "stream_mute:1:true".to_string(),
+            format!("stream_vol:1:{PA_VOLUME_NORM}"),
+        ]
+    );
 }

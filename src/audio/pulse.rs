@@ -12,7 +12,7 @@ use libpulse_binding::{
 };
 use tokio::sync::mpsc;
 
-use super::{AudioBackend, AudioEvent, AudioSnapshot, RawSink, RawSource};
+use super::{AudioBackend, AudioEvent, AudioSnapshot, RawClient, RawSink, RawSinkInput, RawSource};
 
 enum PulseWrite {
     SinkVolume { name: String, volume_pa: u32 },
@@ -21,6 +21,8 @@ enum PulseWrite {
     SourceVolume { name: String, volume_pa: u32 },
     SourceMute { name: String, muted: bool },
     DefaultSource(String),
+    SinkInputVolume { index: u32, volume_pa: u32 },
+    SinkInputMute { index: u32, muted: bool },
     Shutdown,
 }
 
@@ -30,6 +32,8 @@ struct PulseCache {
     default_source: Option<String>,
     sinks: HashMap<u32, (RawSink, u8)>,
     sources: HashMap<u32, (RawSource, u8)>,
+    sink_inputs: HashMap<u32, (RawSinkInput, u8)>,
+    clients: HashMap<u32, RawClient>,
     sink_channels: HashMap<String, u8>,
     source_channels: HashMap<String, u8>,
 }
@@ -50,11 +54,27 @@ impl PulseCache {
             .collect();
         sources.sort_by_key(|(idx, _)| *idx);
 
+        let mut sink_inputs: Vec<(u32, RawSinkInput)> = self
+            .sink_inputs
+            .iter()
+            .map(|(idx, (input, _))| (*idx, input.clone()))
+            .collect();
+        sink_inputs.sort_by_key(|(idx, _)| *idx);
+
+        let mut clients: Vec<(u32, RawClient)> = self
+            .clients
+            .iter()
+            .map(|(idx, client)| (*idx, client.clone()))
+            .collect();
+        clients.sort_by_key(|(idx, _)| *idx);
+
         AudioSnapshot {
             default_sink: self.default_sink.clone(),
             default_source: self.default_source.clone(),
             sinks: sinks.into_iter().map(|(_, s)| s).collect(),
             sources: sources.into_iter().map(|(_, s)| s).collect(),
+            sink_inputs: sink_inputs.into_iter().map(|(_, s)| s).collect(),
+            clients: clients.into_iter().map(|(_, c)| c).collect(),
         }
     }
 }
@@ -153,6 +173,18 @@ impl AudioBackend for PulseAudioBackend {
     async fn set_default_source(&mut self, name: &str) -> bool {
         self.writes
             .send(PulseWrite::DefaultSource(name.to_string()))
+            .is_ok()
+    }
+
+    async fn set_sink_input_volume(&mut self, index: u32, volume_pa: u32) -> bool {
+        self.writes
+            .send(PulseWrite::SinkInputVolume { index, volume_pa })
+            .is_ok()
+    }
+
+    async fn set_sink_input_mute(&mut self, index: u32, muted: bool) -> bool {
+        self.writes
+            .send(PulseWrite::SinkInputMute { index, muted })
             .is_ok()
     }
 }
@@ -290,12 +322,46 @@ fn run_pulse_thread(
                     }
                 });
             }
+            (Facility::SinkInput, Operation::Removed) => {
+                let mut c = cache_sub.borrow_mut();
+                c.sink_inputs.remove(&index);
+                let _ = events_sub.send(AudioEvent::Snapshot(c.snapshot()));
+            }
+            (Facility::SinkInput, Operation::New | Operation::Changed) => {
+                let c = cache_sub.clone();
+                let ev = events_sub.clone();
+                introspect_sub.get_sink_input_info(index, move |res| {
+                    if let ListResult::Item(info) = res {
+                        update_sink_input(&c, info);
+                        let _ = ev.send(AudioEvent::Snapshot(c.borrow().snapshot()));
+                    }
+                });
+            }
+            (Facility::Client, Operation::Removed) => {
+                let mut c = cache_sub.borrow_mut();
+                c.clients.remove(&index);
+                let _ = events_sub.send(AudioEvent::Snapshot(c.snapshot()));
+            }
+            (Facility::Client, Operation::New | Operation::Changed) => {
+                let c = cache_sub.clone();
+                let ev = events_sub.clone();
+                introspect_sub.get_client_info(index, move |res| {
+                    if let ListResult::Item(info) = res {
+                        update_client(&c, info);
+                        let _ = ev.send(AudioEvent::Snapshot(c.borrow().snapshot()));
+                    }
+                });
+            }
             _ => {}
         }
     })));
 
     context.subscribe(
-        InterestMaskSet::SERVER | InterestMaskSet::SINK | InterestMaskSet::SOURCE,
+        InterestMaskSet::SERVER
+            | InterestMaskSet::SINK
+            | InterestMaskSet::SOURCE
+            | InterestMaskSet::SINK_INPUT
+            | InterestMaskSet::CLIENT,
         |_| {},
     );
 
@@ -316,6 +382,28 @@ fn run_pulse_thread(
         let ev = events_tx.clone();
         introspect.get_source_info_list(move |res| match res {
             ListResult::Item(info) => update_source(&c, info),
+            ListResult::End => {
+                let _ = ev.send(AudioEvent::Snapshot(c.borrow().snapshot()));
+            }
+            ListResult::Error => {}
+        });
+    }
+    {
+        let c = cache.clone();
+        let ev = events_tx.clone();
+        introspect.get_client_info_list(move |res| match res {
+            ListResult::Item(info) => update_client(&c, info),
+            ListResult::End => {
+                let _ = ev.send(AudioEvent::Snapshot(c.borrow().snapshot()));
+            }
+            ListResult::Error => {}
+        });
+    }
+    {
+        let c = cache.clone();
+        let ev = events_tx.clone();
+        introspect.get_sink_input_info_list(move |res| match res {
+            ListResult::Item(info) => update_sink_input(&c, info),
             ListResult::End => {
                 let _ = ev.send(AudioEvent::Snapshot(c.borrow().snapshot()));
             }
@@ -390,6 +478,38 @@ fn run_pulse_thread(
                 ml.lock();
                 if context.get_state() == ContextState::Ready {
                     context.set_default_source(&name, |_| {});
+                }
+                ml.unlock();
+            }
+            PulseWrite::SinkInputVolume { index, volume_pa } => {
+                ml.lock();
+                if context.get_state() == ContextState::Ready {
+                    let entry = cache
+                        .borrow()
+                        .sink_inputs
+                        .get(&index)
+                        .map(|(raw, ch)| (raw.has_volume && raw.volume_writable, *ch));
+                    if let Some((true, channels)) = entry {
+                        let mut vols = ChannelVolumes::default();
+                        vols.set(channels, Volume(volume_pa));
+                        context
+                            .introspect()
+                            .set_sink_input_volume(index, &vols, None);
+                    }
+                }
+                ml.unlock();
+            }
+            PulseWrite::SinkInputMute { index, muted } => {
+                ml.lock();
+                if context.get_state() == ContextState::Ready {
+                    let writable = cache
+                        .borrow()
+                        .sink_inputs
+                        .get(&index)
+                        .is_some_and(|(raw, _)| raw.has_volume && raw.volume_writable);
+                    if writable {
+                        context.introspect().set_sink_input_mute(index, muted, None);
+                    }
                 }
                 ml.unlock();
             }
@@ -476,6 +596,51 @@ fn update_source(
                 volume_pa,
                 muted: info.mute,
                 monitor_of_sink: info.monitor_of_sink,
+            },
+            channels,
+        ),
+    );
+}
+
+fn update_client(
+    cache: &Rc<RefCell<PulseCache>>,
+    info: &libpulse_binding::context::introspect::ClientInfo<'_>,
+) {
+    cache.borrow_mut().clients.insert(
+        info.index,
+        RawClient {
+            index: info.index,
+            name: info.name.as_ref().map(|s| s.to_string()),
+            app_name: info.proplist.get_str("application.name"),
+            icon_name: info.proplist.get_str("application.icon_name"),
+            app_id: info.proplist.get_str("application.id"),
+            binary: info.proplist.get_str("application.process.binary"),
+        },
+    );
+}
+
+fn update_sink_input(
+    cache: &Rc<RefCell<PulseCache>>,
+    info: &libpulse_binding::context::introspect::SinkInputInfo<'_>,
+) {
+    let channels = info.volume.len().max(1);
+    let volume_pa = info.volume.avg().0;
+    cache.borrow_mut().sink_inputs.insert(
+        info.index,
+        (
+            RawSinkInput {
+                index: info.index,
+                name: info.name.as_ref().map(|s| s.to_string()),
+                client: info.client,
+                volume_pa,
+                muted: info.mute,
+                has_volume: info.has_volume,
+                volume_writable: info.volume_writable,
+                app_name: info.proplist.get_str("application.name"),
+                icon_name: info.proplist.get_str("application.icon_name"),
+                app_id: info.proplist.get_str("application.id"),
+                binary: info.proplist.get_str("application.process.binary"),
+                media_role: info.proplist.get_str("media.role"),
             },
             channels,
         ),

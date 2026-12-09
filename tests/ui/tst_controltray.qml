@@ -22,6 +22,7 @@ Item {
         property bool micMuted: false
         property var outputs: []
         property var inputs: []
+        property var streams: []
         property var calls: []
 
         function setOutputVolume(volume) {
@@ -75,6 +76,16 @@ Item {
             calls = [...calls, ["setDefaultSource", name]]
             inputs = inputs.map(d => Object.assign({}, d, { isDefault: d.name === name }))
             micName = name
+        }
+
+        function setStreamVolume(index, volume) {
+            calls = [...calls, ["setStreamVolume", index, volume]]
+            streams = streams.map(s => s.index === index ? Object.assign({}, s, { volume: Math.max(0, Math.min(100, volume)) }) : s)
+        }
+
+        function setStreamMute(index, muted) {
+            calls = [...calls, ["setStreamMute", index, muted]]
+            streams = streams.map(s => s.index === index ? Object.assign({}, s, { muted: muted }) : s)
         }
     }
 
@@ -243,6 +254,7 @@ Item {
             fakeAudio.micMuted = false
             fakeAudio.outputs = []
             fakeAudio.inputs = []
+            fakeAudio.streams = []
             fakeAudio.calls = []
             fakeBattery.available = true
             fakeBattery.percentage = 64
@@ -1065,6 +1077,70 @@ Item {
             // Back button returns to Home
             mouseClick(findChild(subView, "backButton"))
             compare(popup.activeSubView, "")
+        }
+
+        function test_audioAppsTabStreamsAndEmptyState() {
+            fakeAudio.available = true
+            fakeAudio.outputAvailable = true
+            fakeAudio.outputName = "alsa_output.speakers"
+            fakeAudio.outputDescription = "Speakers"
+            fakeAudio.outputVolume = 50
+            fakeAudio.outputs = [
+                { name: "alsa_output.speakers", description: "Speakers", volume: 50, muted: false, isDefault: true }
+            ]
+
+            strip.expanded = true
+            popup.activeSubView = "audio"
+            wait(0)
+            const subView = findChild(popup, "audioSubView")
+            verify(subView && subView.visible)
+
+            mouseClick(findChild(subView, "appsTab"))
+            compare(subView.activeTab, "apps")
+            const emptyLabel = findChild(subView, "emptyStreamsLabel")
+            verify(emptyLabel && emptyLabel.visible)
+
+            fakeAudio.streams = [
+                { index: 12, name: "Firefox", iconName: "firefox", volume: 60, muted: false, volumeWritable: true },
+                { index: 19, name: "Fixed Stream", iconName: "audio-x-generic", volume: 100, muted: false, volumeWritable: false }
+            ]
+            wait(0)
+            verify(!emptyLabel.visible)
+
+            const row0 = findChild(subView, "streamRow0")
+            const row1 = findChild(subView, "streamRow1")
+            verify(row0 && row0.visible)
+            verify(row1 && row1.visible)
+
+            const mute0 = findChild(subView, "streamMute0")
+            const mute1 = findChild(subView, "streamMute1")
+            const slider1 = findChild(subView, "streamSlider1")
+            verify(mute0.enabled)
+            verify(findChild(subView, "streamSlider0").enabled)
+            verify(!mute1.enabled)
+            verify(!slider1.enabled)
+
+            mouseClick(mute0)
+            verify(fakeAudio.streams[0].muted)
+            compare(fakeAudio.calls[0][0], "setStreamMute")
+            compare(fakeAudio.calls[0][1], 12)
+            compare(fakeAudio.calls[0][2], true)
+
+            wait(0)
+            const slider0 = findChild(subView, "streamSlider0")
+            verify(slider0 && slider0.visible)
+            mouseClick(slider0, 1, slider0.height / 2)
+            compare(fakeAudio.streams[0].volume, 0)
+            compare(fakeAudio.calls[1][0], "setStreamVolume")
+            compare(fakeAudio.calls[1][1], 12)
+            compare(fakeAudio.calls[1][2], 0)
+
+            // Live stream removal updates the Apps tab without restarting
+            fakeAudio.streams = [fakeAudio.streams[1]]
+            wait(0)
+            verify(findChild(subView, "streamRow1") === null)
+            verify(findChild(subView, "streamRow0") !== null)
+            verify(!findChild(subView, "streamSlider0").enabled)
         }
     }
 }
