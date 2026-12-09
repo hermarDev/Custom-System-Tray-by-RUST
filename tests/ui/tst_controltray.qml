@@ -80,6 +80,46 @@ Item {
         function openVaultInFileManager(device) { requests.push(["fileManager", device]) }
     }
 
+    QtObject {
+        id: fakeNetwork
+        property bool available: false
+        property bool wifiEnabled: true
+        property bool wifiHardwareEnabled: true
+        property bool connected: false
+        property bool connecting: false
+        property string activeSsid: ""
+        property string iconName: "network-wireless-disconnected-symbolic"
+        property bool hasHotspotProfile: false
+        property bool hotspotActive: false
+        property var accessPoints: []
+        property var commands: []
+
+        function setWifiEnabled(enabled) {
+            wifiEnabled = enabled
+            commands.push(["setWifiEnabled", enabled])
+        }
+        function toggleWifi() {
+            wifiEnabled = !wifiEnabled
+            commands.push(["toggleWifi", wifiEnabled])
+        }
+        function connectSaved(profilePath, apPath) {
+            commands.push(["connectSaved", profilePath, apPath])
+        }
+        function connectWithPassphrase(apPath, passphrase) {
+            commands.push(["connectWithPassphrase", apPath, passphrase])
+        }
+        function disconnectActive() {
+            commands.push(["disconnectActive"])
+        }
+        function toggleHotspot() {
+            hotspotActive = !hotspotActive
+            commands.push(["toggleHotspot"])
+        }
+        function requestScan() {
+            commands.push(["requestScan"])
+        }
+    }
+
     Tray.CompactStrip {
         id: strip
         battery: fakeBattery
@@ -87,6 +127,7 @@ Item {
         nightLight: fakeNightLight
         powerProfile: fakePowerProfile
         vault: fakeVault
+        network: fakeNetwork
         activeSubView: popup.activeSubView
         onExpansionRequested: value => expanded = value
         onSubViewRequested: subView => popup.activeSubView = subView
@@ -100,6 +141,7 @@ Item {
         nightLight: fakeNightLight
         powerProfile: fakePowerProfile
         vault: fakeVault
+        network: fakeNetwork
         visible: strip.expanded
         onSubViewRequested: subView => activeSubView = subView
     }
@@ -141,6 +183,17 @@ Item {
             fakeVault.hasOpenVaults = false
             fakeVault.entries = []
             fakeVault.requests = []
+            fakeNetwork.available = false
+            fakeNetwork.wifiEnabled = true
+            fakeNetwork.wifiHardwareEnabled = true
+            fakeNetwork.connected = false
+            fakeNetwork.connecting = false
+            fakeNetwork.activeSsid = ""
+            fakeNetwork.iconName = "network-wireless-disconnected-symbolic"
+            fakeNetwork.hasHotspotProfile = false
+            fakeNetwork.hotspotActive = false
+            fakeNetwork.accessPoints = []
+            fakeNetwork.commands = []
             strip.expanded = false
             strip.vertical = false
             popup.activeSubView = ""
@@ -714,6 +767,105 @@ Item {
             else
                 mouseClick(open)
             compare(fakeVault.requests, [["open", "/vault/29"]])
+        }
+
+        function test_networkStripRoutingSplitTileAndHotspot() {
+            fakeNetwork.available = true
+            fakeNetwork.connected = true
+            fakeNetwork.activeSsid = "HomeWifi"
+            fakeNetwork.iconName = "network-wireless-signal-excellent-symbolic"
+
+            const stripBtn = findChild(strip, "networkButton")
+            verify(stripBtn && stripBtn.visible)
+            mouseClick(stripBtn)
+            verify(strip.expanded)
+            compare(popup.activeSubView, "network")
+            const subView = findChild(popup, "networkSubView")
+            verify(subView && subView.visible)
+
+            mouseClick(findChild(subView, "backButton"))
+            compare(popup.activeSubView, "")
+            waitForRendering(popup)
+
+            // Home split Wi-Fi tile: icon toggles Wi-Fi, label/chevron opens Network Sub-View
+            const toggleBtn = findChild(popup, "networkToggleButton")
+            const subViewBtn = findChild(popup, "networkSubViewButton")
+            tryVerify(() => toggleBtn && toggleBtn.visible && toggleBtn.width > 0)
+            verify(subViewBtn && subViewBtn.visible && subViewBtn.width > 0)
+            compare(findChild(popup, "networkStatus").text, "HomeWifi")
+
+            mouseClick(toggleBtn)
+            compare(fakeNetwork.commands, [["toggleWifi", false]])
+            mouseClick(subViewBtn)
+            compare(popup.activeSubView, "network")
+            mouseClick(findChild(popup, "backButton"))
+
+            // Hotspot tile: opens KCM when no AP profile exists, toggles when one exists
+            const hotspotTile = findChild(popup, "hotspotTile")
+            verify(hotspotTile && hotspotTile.visible)
+            mouseClick(hotspotTile)
+            compare(settingsSpy.count, 1)
+            compare(settingsSpy.signalArguments[0][0], "kcm_networkmanagement")
+
+            fakeNetwork.hasHotspotProfile = true
+            mouseClick(hotspotTile)
+            compare(fakeNetwork.commands[1], ["toggleHotspot"])
+            verify(fakeNetwork.hotspotActive)
+        }
+
+        function test_networkSubViewActions() {
+            fakeNetwork.available = true
+            fakeNetwork.connected = true
+            fakeNetwork.activeSsid = "Cafe"
+            fakeNetwork.accessPoints = [
+                { ssid: "Cafe", apPath: "/ap/1", strength: 80, security: "psk", saved: true, profilePath: "/conn/1", active: true },
+                { ssid: "Home", apPath: "/ap/2", strength: 70, security: "psk", saved: true, profilePath: "/conn/2", active: false },
+                { ssid: "Guest", apPath: "/ap/3", strength: 60, security: "sae", saved: false, profilePath: "", active: false },
+                { ssid: "Corp", apPath: "/ap/4", strength: 50, security: "enterprise", saved: false, profilePath: "", active: false },
+            ]
+
+            strip.expanded = true
+            popup.activeSubView = "network"
+            const subView = findChild(popup, "networkSubView")
+            verify(subView && subView.visible)
+
+            const rows = findChild(subView, "apRepeater")
+            verify(rows)
+            compare(rows.count, 4)
+
+            // Active -> disconnect
+            mouseClick(findChild(rows.itemAt(0), "apRow"))
+            compare(fakeNetwork.commands[0], ["disconnectActive"])
+
+            // Saved -> one-click connect
+            mouseClick(findChild(rows.itemAt(1), "apRow"))
+            compare(fakeNetwork.commands[1], ["connectSaved", "/conn/2", "/ap/2"])
+
+            // Unsaved WPA/SAE -> inline passphrase
+            const guestItem = rows.itemAt(2)
+            verify(!findChild(guestItem, "passphraseRow").visible)
+            mouseClick(findChild(guestItem, "apRow"))
+            verify(findChild(guestItem, "passphraseRow").visible)
+            const field = findChild(guestItem, "passphraseField")
+            field.text = "hunter2"
+            mouseClick(findChild(guestItem, "connectPassphraseButton"))
+            compare(fakeNetwork.commands[2], ["connectWithPassphrase", "/ap/3", "hunter2"])
+
+            // Enterprise (802.1X) -> KCM
+            mouseClick(findChild(rows.itemAt(3), "apRow"))
+            compare(settingsSpy.count, 1)
+            compare(settingsSpy.signalArguments[0][0], "kcm_networkmanagement")
+
+            // Hidden Network & Network Settings -> KCM
+            mouseClick(findChild(subView, "hiddenNetworkButton"))
+            compare(settingsSpy.count, 2)
+            mouseClick(findChild(subView, "networkSettingsButton"))
+            compare(settingsSpy.count, 3)
+
+            // Master Wi-Fi switch
+            const wifiSwitch = findChild(subView, "wifiSwitch")
+            mouseClick(wifiSwitch)
+            compare(fakeNetwork.commands[3], ["setWifiEnabled", false])
         }
     }
 }

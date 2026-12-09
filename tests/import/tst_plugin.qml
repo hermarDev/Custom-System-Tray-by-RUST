@@ -25,6 +25,10 @@ TestCase {
         id: vault
     }
 
+    NetworkController {
+        id: network
+    }
+
     function test_batteryControllerIsRegistered() {
         compare(typeof battery.available, "boolean")
         compare(typeof battery.percentage, "number")
@@ -70,5 +74,25 @@ TestCase {
         compare(typeof vault.openVault, "function")
         compare(typeof vault.closeVault, "function")
         compare(typeof vault.openVaultInFileManager, "function")
+    }
+
+    function test_networkControllerIsRegistered() {
+        compare(typeof network.available, "boolean")
+        compare(typeof network.wifiEnabled, "boolean")
+        compare(typeof network.wifiHardwareEnabled, "boolean")
+        compare(typeof network.connected, "boolean")
+        compare(typeof network.connecting, "boolean")
+        compare(typeof network.activeSsid, "string")
+        compare(typeof network.iconName, "string")
+        compare(typeof network.hasHotspotProfile, "boolean")
+        compare(typeof network.hotspotActive, "boolean")
+        compare(typeof network.accessPoints.length, "number")
+        compare(typeof network.setWifiEnabled, "function")
+        compare(typeof network.toggleWifi, "function")
+        compare(typeof network.connectSaved, "function")
+        compare(typeof network.connectWithPassphrase, "function")
+        compare(typeof network.disconnectActive, "function")
+        compare(typeof network.toggleHotspot, "function")
+        compare(typeof network.requestScan, "function")
     }
 }
