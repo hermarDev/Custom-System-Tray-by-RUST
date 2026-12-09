@@ -26,6 +26,7 @@ impl Battery {
             return None;
         }
 
+        let percentage = percentage.clamp(0.0, 100.0).round() as i32;
         let seconds = |name| {
             properties
                 .get(name)
@@ -47,11 +48,15 @@ impl Battery {
                         .bytes()
                         .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
             })
-            .unwrap_or("battery-symbolic")
-            .to_owned();
+            .map(str::to_owned)
+            .unwrap_or_else(|| {
+                let level = (percentage + 5) / 10 * 10;
+                let charging = if state == 1 { "-charging" } else { "" };
+                format!("battery-{level:03}{charging}-symbolic")
+            });
 
         Some(Self {
-            percentage: percentage.clamp(0.0, 100.0).round() as i32,
+            percentage,
             state,
             time_to_empty: seconds("TimeToEmpty"),
             time_to_full: seconds("TimeToFull"),
@@ -177,6 +182,23 @@ mod tests {
         drop(changes);
         wait_for_update(&mut observed).await;
         assert!(observed.borrow().is_none());
+    }
+
+    #[tokio::test]
+    async fn uses_a_breeze_charge_icon_when_upower_has_no_usable_icon() {
+        let mut properties = discharge_properties();
+        properties.insert("Percentage".into(), 68.0_f64.into());
+        properties.insert("State".into(), 1_u32.into());
+        properties.insert(
+            "IconName".into(),
+            zbus::zvariant::Str::from("file:///tmp/invalid.svg").into(),
+        );
+        let (_changes, mut observed) = watch_display_device(Some(properties));
+        wait_for_update(&mut observed).await;
+        assert_eq!(
+            observed.borrow().as_ref().unwrap().icon_name,
+            "battery-070-charging-symbolic"
+        );
     }
 
     fn watch_display_device(
