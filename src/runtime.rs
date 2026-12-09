@@ -7,6 +7,7 @@ use tokio::{
 };
 
 use crate::{
+    audio::{AudioCommand, AudioState, pulse::PulseAudioBackend, run_audio_loop},
     battery::{Battery, upower::UPower, watch_battery},
     brightness::{Command, Display, powerdevil::PowerDevil, watch_brightness},
     night_light::{NightLight, kwin::KWinNightLight, watch_night_light},
@@ -16,6 +17,8 @@ use crate::{
 
 pub(crate) struct Background {
     pub runtime: Runtime,
+    pub audio: watch::Receiver<AudioState>,
+    pub audio_commands: mpsc::Sender<AudioCommand>,
     pub battery: watch::Receiver<Option<Battery>>,
     pub brightness: watch::Receiver<Vec<Display>>,
     pub brightness_commands: mpsc::Sender<Command>,
@@ -35,6 +38,19 @@ pub(crate) fn background() -> Option<&'static Background> {
                 .enable_all()
                 .build()
                 .ok()?;
+            let (audio_status, audio) = watch::channel(AudioState::default());
+            let (audio_commands, mut audio_cmd_rx) = mpsc::channel(64);
+            runtime.spawn(async move {
+                run_audio_loop(
+                    PulseAudioBackend::connect,
+                    audio_status,
+                    &mut audio_cmd_rx,
+                    Duration::from_millis(250),
+                    Duration::from_secs(2),
+                )
+                .await;
+            });
+
             let (status, battery) = watch::channel(None);
             runtime.spawn(async move {
                 loop {
@@ -87,6 +103,8 @@ pub(crate) fn background() -> Option<&'static Background> {
             });
             Some(Background {
                 runtime,
+                audio,
+                audio_commands,
                 battery,
                 brightness,
                 brightness_commands,
