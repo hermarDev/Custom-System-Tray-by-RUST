@@ -5,7 +5,7 @@ import "../../plasmoid/contents/ui" as Tray
 
 Item {
     width: 640
-    height: 260
+    height: 520
 
     QtObject {
         id: fakeBattery
@@ -87,7 +87,9 @@ Item {
         nightLight: fakeNightLight
         powerProfile: fakePowerProfile
         vault: fakeVault
+        activeSubView: popup.activeSubView
         onExpansionRequested: value => expanded = value
+        onSubViewRequested: subView => popup.activeSubView = subView
     }
 
     Tray.ExpandedPopup {
@@ -99,6 +101,13 @@ Item {
         powerProfile: fakePowerProfile
         vault: fakeVault
         visible: strip.expanded
+        onSubViewRequested: subView => activeSubView = subView
+    }
+
+    SignalSpy {
+        id: settingsSpy
+        target: popup
+        signalName: "settingsRequested"
     }
 
     TestCase {
@@ -134,6 +143,31 @@ Item {
             fakeVault.requests = []
             strip.expanded = false
             strip.vertical = false
+            popup.activeSubView = ""
+            popup.pinned = false
+            settingsSpy.clear()
+        }
+
+        function test_popupShellDimensionsHeaderPinAndSettings() {
+            strip.expanded = true
+            verify(popup.width >= 360 && popup.width <= 420)
+            const title = findChild(popup, "popupTitle")
+            const pinButton = findChild(popup, "pinButton")
+            const settingsButton = findChild(popup, "settingsButton")
+            verify(title && title.visible)
+            compare(title.text, "Control Center")
+            verify(pinButton && pinButton.visible)
+            verify(!popup.pinned)
+            mouseClick(pinButton)
+            verify(popup.pinned)
+            verify(pinButton.checked)
+            mouseClick(pinButton)
+            verify(!popup.pinned)
+
+            verify(settingsButton && settingsButton.visible)
+            mouseClick(settingsButton)
+            compare(settingsSpy.count, 1)
+            compare(settingsSpy.signalArguments[0][0], "")
         }
 
         function test_allSubsystemsShareActiveTintsAndRecoverFromEmpty() {
@@ -146,33 +180,39 @@ Item {
             fakePowerProfile.activeProfile = "performance"
             fakeVault.hasOpenVaults = true
             fakeVault.entries = [{ name: "Work", device: "/work", opened: true, canToggle: true }]
-            mouseClick(strip)
+            mouseClick(findChild(strip, "controlCenterButton"))
 
             const indicator = findChild(strip, "indicatorIcon")
+            const controlCenter = findChild(strip, "controlCenterIcon")
             const batteryIcon = findChild(popup, "batteryPopupIcon")
             const brightnessIcon = findChild(popup, "brightnessHigh0")
             const nightLight = findChild(strip, "nightLightIndicator")
             const nightLightPopup = findChild(popup, "nightLightPopupIcon")
-            const performance = findChild(popup, "profile-performance")
             const vault = findChild(popup, "vaultRows")
             const vaultToggle = findChild(vault.itemAt(0), "vaultToggle")
             const empty = findChild(popup, "emptyState")
             verify(!empty.visible)
+            verify(controlCenter && controlCenter.visible)
             for (const icon of [indicator, batteryIcon, brightnessIcon, nightLight, nightLightPopup,
                                 findChild(strip, "powerProfileIcon"), findChild(strip, "vaultIndicator")]) {
                 verify(icon && icon.visible)
                 compare(icon.color, icon.Kirigami.Theme.highlightColor)
             }
-            compare(performance.icon.color, performance.Kirigami.Theme.highlightColor)
             compare(vaultToggle.icon.color, vaultToggle.Kirigami.Theme.highlightColor)
+
+            mouseClick(findChild(popup, "batteryCard"))
+            const performance = findChild(popup, "profile-performance")
+            verify(performance && performance.visible)
+            compare(performance.icon.color, performance.Kirigami.Theme.highlightColor)
+            mouseClick(findChild(popup, "backButton"))
 
             fakeBattery.charging = false
             fakeBattery.stateLabel = "Discharging"
             compare(indicator.color, indicator.Kirigami.Theme.textColor)
             compare(batteryIcon.color, batteryIcon.Kirigami.Theme.textColor)
             fakeBattery.available = false
-            compare(indicator.source, "brightness-high-symbolic")
-            compare(indicator.color, indicator.Kirigami.Theme.highlightColor)
+            verify(!indicator.visible)
+            verify(controlCenter.visible)
 
             fakeBrightness.displays = []
             fakeNightLight.available = false
@@ -180,9 +220,8 @@ Item {
             fakeVault.available = false
             verify(empty.visible)
             tryVerify(() => popup.implicitHeight > empty.height && popup.implicitWidth >= empty.width)
-            verify(indicator.visible)
-            compare(indicator.color, indicator.Kirigami.Theme.textColor)
-            for (const item of [batteryIcon, nightLightPopup, performance,
+            verify(controlCenter.visible)
+            for (const item of [findChild(popup, "batteryCard"), nightLightPopup,
                                 findChild(popup, "brightnessSection"), findChild(popup, "vaultScroll")])
                 verify(!item.visible)
 
@@ -225,22 +264,23 @@ Item {
         }
 
         function test_wheelStepsBrightnessWithoutOpeningPopup() {
-            const x = strip.width / 2
-            const y = strip.height / 2
-            mouseWheel(strip, x, y, 0, 120)
+            const target = findChild(strip, "controlCenterButton")
+            const x = target.width / 2
+            const y = target.height / 2
+            mouseWheel(target, x, y, 0, 120)
             compare(fakeBrightness.wheelSteps, [])
 
             fakeBrightness.displays = [{ id: "display0", label: "Display", brightness: 50, maximum: 100 }]
-            mouseWheel(strip, x, y, 0, 60)
+            mouseWheel(target, x, y, 0, 60)
             compare(fakeBrightness.wheelSteps, [])
-            mouseWheel(strip, x, y, 0, 60)
-            mouseWheel(strip, x, y, 0, -240)
+            mouseWheel(target, x, y, 0, 60)
+            mouseWheel(target, x, y, 0, -240)
             compare(fakeBrightness.wheelSteps, [1, -2])
             verify(!popup.visible)
 
-            mouseClick(strip, x, y, Qt.LeftButton)
+            mouseClick(target, x, y, Qt.LeftButton)
             verify(popup.visible)
-            mouseWheel(strip, x, y, 0, 120)
+            mouseWheel(target, x, y, 0, 120)
             compare(fakeBrightness.wheelSteps, [1, -2, 1])
             verify(popup.visible)
         }
@@ -248,29 +288,43 @@ Item {
         function test_popupControlsEachDisplayAndHidesWithNoDisplays() {
             strip.expanded = true
             fakeBattery.available = false
-            const display = { id: "display0", label: "External monitor", brightness: 32, maximum: 80 }
-            const internal = { id: "display1", label: "Built-in display", brightness: 75, maximum: 100 }
+            const display = { id: "display0", label: "External monitor", isInternal: false, brightness: 32, maximum: 80 }
+            const internal = { id: "display1", label: "Built-in display", isInternal: true, brightness: 75, maximum: 100 }
             fakeBrightness.displays = [display, internal]
 
             const section = findChild(popup, "brightnessSection")
-            const externalSlider = findChild(section, "brightnessSlider0")
-            const internalSlider = findChild(section, "brightnessSlider1")
+            const primarySlider = findChild(section, "brightnessSlider0")
+            const expandButton = findChild(section, "brightnessExpandButton")
             verify(section.visible)
             verify(!findChild(popup, "emptyState").visible)
-            compare(findChild(section, "displayLabel0").text, "External monitor")
-            compare(findChild(section, "displayLabel1").text, "Built-in display")
-            compare(findChild(section, "brightnessPercentage0").text, "40%")
-            compare(findChild(section, "brightnessPercentage1").text, "75%")
+            verify(expandButton && expandButton.visible)
+            verify(!expandButton.checked)
+            compare(findChild(section, "displayLabel0").text, "Built-in display")
+            compare(findChild(section, "brightnessPercentage0").text, "75%")
             compare(findChild(section, "brightnessLow0").source, "brightness-low-symbolic")
             compare(findChild(section, "brightnessHigh0").source, "brightness-high-symbolic")
+            const collapsedExtra = findChild(section, "brightnessSlider1")
+            verify(!collapsedExtra || !collapsedExtra.visible)
+
+            wait(0)
+            mouseClick(primarySlider, primarySlider.width - 1, primarySlider.height / 2)
+            compare(fakeBrightness.lastSet, ["display1", 100])
+            compare(findChild(section, "brightnessPercentage0").text, "100%")
+
+            mouseClick(expandButton)
+            verify(expandButton.checked)
+            const externalSlider = findChild(section, "brightnessSlider1")
+            verify(externalSlider && externalSlider.visible)
+            compare(findChild(section, "displayLabel1").text, "External monitor")
+            compare(findChild(section, "brightnessPercentage1").text, "40%")
 
             wait(0)
             mouseClick(externalSlider, externalSlider.width - 1, externalSlider.height / 2)
             compare(fakeBrightness.lastSet, ["display0", 80])
-            compare(internalSlider.value, 75)
-            compare(findChild(section, "brightnessPercentage0").text, "100%")
+            compare(findChild(section, "brightnessPercentage1").text, "100%")
 
             fakeBrightness.displays = [internal]
+            verify(!expandButton.visible)
             verify(!findChild(section, "displayLabel0").visible)
             compare(findChild(section, "brightnessPercentage0").text, "75%")
             fakeBrightness.displays = []
@@ -281,6 +335,7 @@ Item {
         function test_powerProfileSelectorWaitsForServiceConfirmation() {
             fakePowerProfile.available = true
             strip.expanded = true
+            popup.activeSubView = "battery"
             const saver = findChild(popup, "profile-power-saver")
             const balanced = findChild(popup, "profile-balanced")
             const performance = findChild(popup, "profile-performance")
@@ -304,23 +359,58 @@ Item {
         }
 
         function test_leftClickTogglesExpandedPopup() {
+            const controlCenter = findChild(strip, "controlCenterButton")
             verify(!popup.visible)
-            mouseClick(strip, strip.width / 2, strip.height / 2, Qt.RightButton)
+            mouseClick(controlCenter, controlCenter.width / 2, controlCenter.height / 2, Qt.RightButton)
             verify(!popup.visible)
-            mouseClick(strip, strip.width / 2, strip.height / 2, Qt.LeftButton)
+            mouseClick(controlCenter, controlCenter.width / 2, controlCenter.height / 2, Qt.LeftButton)
             verify(popup.visible)
-            mouseClick(strip, strip.width / 2, strip.height / 2, Qt.LeftButton)
+            compare(popup.activeSubView, "")
+            mouseClick(controlCenter, controlCenter.width / 2, controlCenter.height / 2, Qt.LeftButton)
+            verify(!popup.visible)
+        }
+
+        function test_compactStripRoutesBetweenHomeAndBatterySubView() {
+            const controlCenter = findChild(strip, "controlCenterButton")
+            const batteryButton = findChild(strip, "batteryButton")
+            const stack = findChild(popup, "stackView")
+
+            verify(!popup.visible)
+            mouseClick(batteryButton)
+            verify(popup.visible)
+            compare(popup.activeSubView, "battery")
+            compare(stack.depth, 2)
+            verify(findChild(popup, "batterySubView").visible)
+
+            mouseClick(controlCenter)
+            verify(popup.visible)
+            compare(popup.activeSubView, "")
+            compare(stack.depth, 1)
+
+            mouseClick(controlCenter)
+            verify(!popup.visible)
+
+            mouseClick(batteryButton)
+            verify(popup.visible)
+            compare(popup.activeSubView, "battery")
+            mouseClick(batteryButton)
             verify(!popup.visible)
         }
 
         function test_popupShowsLiveBatteryDetailsAndHidesWhenUnavailable() {
             strip.expanded = true
             fakePowerProfile.available = false
+            const card = findChild(popup, "batteryCard")
+            const empty = findChild(popup, "emptyState")
+            verify(card && card.visible)
+            compare(findChild(card, "batteryCardTitle").text, "Battery 64%")
+            compare(findChild(card, "batteryCardSubtitle").text, "Discharging")
+
+            mouseClick(card)
             const heading = findChild(popup, "batteryHeading")
             const state = findChild(popup, "batteryState")
             const timeToEmpty = findChild(popup, "timeToEmpty")
             const timeToFull = findChild(popup, "timeToFull")
-            const empty = findChild(popup, "emptyState")
 
             verify(heading.visible)
             compare(heading.text, "Battery 64%")
@@ -341,25 +431,48 @@ Item {
             verify(timeToFull.visible)
             compare(timeToFull.text, "Time to full: 45 min")
 
+            mouseClick(findChild(popup, "backButton"))
             fakeBattery.available = false
-            verify(!heading.visible)
-            verify(!state.visible)
-            verify(!timeToFull.visible)
+            verify(!card.visible)
             verify(empty.visible)
+        }
+
+        function test_batterySubViewNavigationAndSettingsLink() {
+            strip.expanded = true
+            fakePowerProfile.available = true
+            const stack = findChild(popup, "stackView")
+            compare(stack.depth, 1)
+
+            mouseClick(findChild(popup, "batteryCard"))
+            compare(stack.depth, 2)
+            verify(findChild(popup, "batterySubView").visible)
+
+            const kcmButton = findChild(popup, "powerSettingsButton")
+            verify(kcmButton && kcmButton.visible)
+            mouseClick(kcmButton)
+            compare(settingsSpy.count, 1)
+            compare(settingsSpy.signalArguments[0][0], "kcm_powerdevilprofilesconfig")
+
+            mouseClick(findChild(popup, "backButton"))
+            compare(stack.depth, 1)
         }
 
         function test_powerProfileBadgesAndUnavailablePopup() {
             fakeBattery.available = false
             fakePowerProfile.available = true
             strip.expanded = true
+            const card = findChild(popup, "batteryCard")
+            const empty = findChild(popup, "emptyState")
+            verify(card && card.visible)
+            verify(!empty.visible)
+
+            mouseClick(card)
             const degraded = findChild(popup, "profileDegraded")
             const hold = findChild(popup, "profileHold")
-            const empty = findChild(popup, "emptyState")
             const balanced = findChild(popup, "profile-balanced")
             verify(degraded && hold)
             verify(!degraded.visible)
             verify(!hold.visible)
-            verify(!empty.visible)
 
             fakePowerProfile.performanceDegraded = "lap-detected"
             verify(degraded.visible)
@@ -368,24 +481,20 @@ Item {
             fakePowerProfile.hasHolds = true
             verify(degraded.visible)
             verify(hold.visible)
-            fakeNightLight.available = true
-            const nightLightRow = findChild(popup, "nightLightRow")
-            verify(nightLightRow && nightLightRow.visible)
-            tryVerify(() => degraded.y < nightLightRow.y && hold.y < nightLightRow.y)
-            fakeNightLight.available = false
 
             fakePowerProfile.performanceDegraded = ""
             verify(!degraded.visible)
             verify(hold.visible)
 
+            mouseClick(findChild(popup, "backButton"))
             fakePowerProfile.available = false
-            verify(!hold.visible)
-            verify(!balanced.visible)
+            verify(!card.visible)
             verify(empty.visible)
         }
 
         function test_compactStripShowsBatteryOrDesktopFallback() {
             const icon = findChild(strip, "indicatorIcon")
+            const controlCenter = findChild(strip, "controlCenterIcon")
             const popupIcon = findChild(popup, "batteryPopupIcon")
             const percentage = findChild(strip, "stripPercentage")
             compare(icon.source, "battery-good-symbolic")
@@ -393,14 +502,15 @@ Item {
             compare(popupIcon.fallback, "battery-good-symbolic")
             verify(percentage.visible)
             compare(percentage.text, "64%")
+            verify(controlCenter && controlCenter.visible)
 
             strip.vertical = true
             verify(!percentage.visible)
             compare(icon.source, "battery-good-symbolic")
 
             fakeBattery.available = false
-            compare(icon.source, "brightness-high-symbolic")
-            compare(icon.fallback, "brightness-high-symbolic")
+            verify(!icon.visible)
+            verify(controlCenter.visible)
             strip.vertical = false
             verify(!percentage.visible)
             verify(strip.visible)
@@ -430,18 +540,19 @@ Item {
         }
 
         function test_middleClickTogglesInhibitionWithoutOpeningPopup() {
-            const x = strip.width / 2
-            const y = strip.height / 2
-            mouseClick(strip, x, y, Qt.MiddleButton)
+            const target = findChild(strip, "controlCenterButton")
+            const x = target.width / 2
+            const y = target.height / 2
+            mouseClick(target, x, y, Qt.MiddleButton)
             verify(!fakeNightLight.inhibitionHeld)
             verify(!popup.visible)
 
             fakeNightLight.available = true
-            mouseClick(strip, x, y, Qt.MiddleButton)
+            mouseClick(target, x, y, Qt.MiddleButton)
             verify(fakeNightLight.inhibitionHeld)
             verify(!popup.visible)
 
-            mouseClick(strip, x, y, Qt.MiddleButton)
+            mouseClick(target, x, y, Qt.MiddleButton)
             verify(!fakeNightLight.inhibitionHeld)
             verify(!popup.visible)
         }
@@ -449,17 +560,16 @@ Item {
         function test_popupShowsNightLightStatusAndTogglesInhibition() {
             strip.expanded = true
             fakeBattery.available = false
-            const row = findChild(popup, "nightLightRow")
+            const tile = findChild(popup, "nightLightTile")
             const icon = findChild(popup, "nightLightPopupIcon")
             const status = findChild(popup, "nightLightStatus")
-            const toggle = findChild(popup, "nightLightToggle")
             const empty = findChild(popup, "emptyState")
-            verify(row !== null)
-            verify(!row.visible)
+            verify(tile !== null)
+            verify(!tile.visible)
             verify(empty.visible)
 
             fakeNightLight.available = true
-            verify(row.visible)
+            verify(tile.visible)
             verify(!empty.visible)
             compare(icon.source, "redshift-status-day-symbolic")
             compare(status.text, "Idle")
@@ -467,16 +577,14 @@ Item {
             fakeNightLight.currentTemperature = 4200
             compare(icon.source, "redshift-status-on-symbolic")
             compare(status.text, "4200 K")
-            compare(toggle.text, "Pause")
 
-            mouseClick(toggle)
+            mouseClick(tile)
             verify(fakeNightLight.inhibitionHeld)
             compare(icon.source, "redshift-status-off-symbolic")
             compare(icon.color, icon.Kirigami.Theme.highlightColor)
             compare(status.text, "Inhibited")
-            compare(toggle.text, "Resume")
 
-            mouseClick(toggle)
+            mouseClick(tile)
             verify(!fakeNightLight.inhibitionHeld)
             compare(status.text, "4200 K")
 

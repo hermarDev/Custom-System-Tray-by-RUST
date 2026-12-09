@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import org.kde.kcmutils as KCM
 import org.kde.plasma.core as PlasmaCore
 import org.kde.plasma.plasmoid
 import dev.hermar.customtray
@@ -8,7 +9,16 @@ import dev.hermar.customtray
 PlasmoidItem {
     id: tray
 
+    property string activeSubView: ""
+    property bool popupPinned: false
+
     preferredRepresentation: compactRepresentation
+    hideOnWindowDeactivate: !popupPinned
+
+    onExpandedChanged: {
+        if (!expanded)
+            activeSubView = ""
+    }
 
     BatteryController {
         id: batteryController
@@ -38,7 +48,9 @@ PlasmoidItem {
         vault: vaultController
         vertical: tray.Plasmoid.formFactor === PlasmaCore.Types.Vertical
         expanded: tray.expanded
+        activeSubView: tray.activeSubView
         onExpansionRequested: value => tray.expanded = value
+        onSubViewRequested: subView => tray.activeSubView = subView
     }
 
     fullRepresentation: ExpandedPopup {
@@ -47,5 +59,15 @@ PlasmoidItem {
         nightLight: nightLightController
         powerProfile: powerProfileController
         vault: vaultController
+        activeSubView: tray.activeSubView
+        pinned: tray.popupPinned
+        onPinnedChanged: tray.popupPinned = pinned
+        onSubViewRequested: subView => tray.activeSubView = subView
+        onSettingsRequested: kcm => {
+            if (kcm.length > 0)
+                KCM.KCMLauncher.open([kcm])
+            else
+                KCM.KCMLauncher.openSystemSettings("")
+        }
     }
 }

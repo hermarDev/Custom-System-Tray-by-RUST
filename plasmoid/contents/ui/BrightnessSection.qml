@@ -9,33 +9,70 @@ ColumnLayout {
     id: root
 
     required property QtObject brightness
+    property bool expanded: false
+
+    readonly property var orderedDisplays: {
+        const list = root.brightness.displays ?? []
+        if (list.length === 0)
+            return []
+        let primaryIndex = list.findIndex(d => Boolean(d?.isInternal))
+        if (primaryIndex < 0)
+            primaryIndex = 0
+        const ordered = [list[primaryIndex]]
+        for (let i = 0; i < list.length; i++) {
+            if (i !== primaryIndex)
+                ordered.push(list[i])
+        }
+        return ordered
+    }
+
+    onOrderedDisplaysChanged: {
+        if (orderedDisplays.length <= 1)
+            expanded = false
+    }
 
     objectName: "brightnessSection"
     Layout.fillWidth: true
     spacing: Kirigami.Units.smallSpacing
     visible: root.brightness.available
 
-    Kirigami.Heading {
-        level: 3
-        text: qsTr("Screen Brightness")
+    RowLayout {
+        Layout.fillWidth: true
+
+        Kirigami.Heading {
+            Layout.fillWidth: true
+            level: 3
+            text: qsTr("Screen Brightness")
+        }
+
+        PlasmaComponents.ToolButton {
+            objectName: "brightnessExpandButton"
+            visible: root.orderedDisplays.length > 1
+            checkable: true
+            checked: root.expanded
+            icon.name: root.expanded ? "go-up-symbolic" : "go-down-symbolic"
+            Accessible.name: root.expanded ? qsTr("Hide additional displays") : qsTr("Show additional displays")
+            onClicked: root.expanded = checked
+        }
     }
 
     Repeater {
         // Keep the sliders alive when a brightness value changes.
-        model: root.brightness.displays.length
+        model: root.orderedDisplays.length
 
         delegate: ColumnLayout {
             id: row
 
             required property int index
-            readonly property var display: root.brightness.displays[index]
+            readonly property var display: root.orderedDisplays[index]
+            visible: row.index === 0 || (root.expanded && root.orderedDisplays.length > 1)
             spacing: Kirigami.Units.smallSpacing
 
             PlasmaComponents.Label {
                 objectName: "displayLabel" + row.index
                 Layout.fillWidth: true
                 Layout.preferredWidth: 0
-                visible: root.brightness.displays.length > 1
+                visible: root.orderedDisplays.length > 1
                 text: row.display?.label ?? ""
                 textFormat: Text.PlainText
                 elide: Text.ElideRight

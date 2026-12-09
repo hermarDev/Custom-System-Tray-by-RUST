@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
@@ -13,173 +14,230 @@ Item {
     required property QtObject nightLight
     required property QtObject powerProfile
     required property QtObject vault
+    property string activeSubView: ""
+    property bool pinned: false
+    signal subViewRequested(string subView)
+    signal settingsRequested(string kcm)
 
-    implicitWidth: Math.max(content.implicitWidth + 2 * Kirigami.Units.largeSpacing,
-                            12 * Kirigami.Units.gridUnit)
-    implicitHeight: content.implicitHeight + 2 * Kirigami.Units.largeSpacing
-    Layout.minimumWidth: implicitWidth
+    implicitWidth: Math.min(420, Math.max(360, 22 * Kirigami.Units.gridUnit))
+    implicitHeight: (stackView.currentItem ? stackView.currentItem.implicitHeight : 12 * Kirigami.Units.gridUnit)
+                    + 2 * Kirigami.Units.largeSpacing
+    Layout.minimumWidth: 360
+    Layout.maximumWidth: 420
+    Layout.preferredWidth: implicitWidth
     Layout.minimumHeight: implicitHeight
 
-    function durationText(seconds: int): string {
-        const minutes = Math.ceil(seconds / 60)
-        const hours = Math.floor(minutes / 60)
-        return hours > 0 ? qsTr("%1 h %2 min").arg(hours).arg(minutes % 60)
-                         : qsTr("%1 min").arg(minutes)
+    function syncSubView() {
+        if (activeSubView === "battery") {
+            if (stackView.depth === 1) {
+                stackView.push(batterySubViewComponent)
+            } else if (stackView.currentItem && stackView.currentItem.objectName !== "batterySubView") {
+                stackView.replace(batterySubViewComponent)
+            }
+        } else if (stackView.depth > 1) {
+            stackView.pop(null)
+        }
     }
 
-    ColumnLayout {
-        id: content
+    onActiveSubViewChanged: syncSubView()
+    Component.onCompleted: syncSubView()
+
+    QQC2.StackView {
+        id: stackView
+        objectName: "stackView"
         anchors.fill: parent
         anchors.margins: Kirigami.Units.largeSpacing
-        spacing: Kirigami.Units.smallSpacing
+        initialItem: homePageComponent
+        pushEnter: Transition {}
+        pushExit: Transition {}
+        popEnter: Transition {}
+        popExit: Transition {}
+        replaceEnter: Transition {}
+        replaceExit: Transition {}
+    }
 
-        RowLayout {
-            visible: popup.battery.available
+    Component {
+        id: homePageComponent
 
-            Kirigami.Icon {
-                objectName: "batteryPopupIcon"
-                Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                Layout.preferredHeight: Layout.preferredWidth
-                source: popup.battery.iconName
-                fallback: "battery-good-symbolic"
-                isMask: true
-                color: popup.battery.charging ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
-            }
-
-            Kirigami.Heading {
-                objectName: "batteryHeading"
-                level: 3
-                text: qsTr("Battery %1%").arg(popup.battery.percentage)
-            }
-        }
-
-        PlasmaComponents.Label {
-            objectName: "batteryState"
-            visible: popup.battery.available
-            text: popup.battery.stateLabel
-        }
-
-        PlasmaComponents.Label {
-            objectName: "timeToEmpty"
-            visible: popup.battery.available && popup.battery.timeToEmpty > 0
-            text: qsTr("Time to empty: %1").arg(popup.durationText(popup.battery.timeToEmpty))
-        }
-
-        PlasmaComponents.Label {
-            objectName: "timeToFull"
-            visible: popup.battery.available && popup.battery.timeToFull > 0
-            text: qsTr("Time to full: %1").arg(popup.durationText(popup.battery.timeToFull))
-        }
-
-        BrightnessSection {
-            brightness: popup.brightness
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            visible: popup.powerProfile.available
-            spacing: 0
-
-            Repeater {
-                model: [
-                    { profile: "power-saver", label: qsTr("Power Saver"), iconName: "battery-profile-powersave-symbolic" },
-                    { profile: "balanced", label: qsTr("Balanced"), iconName: "battery-profile-balanced-symbolic" },
-                    { profile: "performance", label: qsTr("Performance"), iconName: "battery-profile-performance-symbolic" }
-                ]
-
-                PlasmaComponents.Button {
-                    required property var modelData
-
-                    objectName: "profile-" + modelData.profile
-                    Layout.fillWidth: true
-                    visible: popup.powerProfile.availableProfiles.includes(modelData.profile)
-                    text: modelData.label
-                    icon.name: modelData.iconName
-                    icon.color: checked ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
-                    checked: popup.powerProfile.activeProfile === modelData.profile
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.checkable: true
-                    Accessible.checked: checked
-                    onClicked: popup.powerProfile.requestProfile(modelData.profile)
-                }
-            }
-        }
-
-        Kirigami.InlineMessage {
-            objectName: "profileDegraded"
-            Layout.fillWidth: true
-            visible: popup.powerProfile.available && popup.powerProfile.performanceDegraded.length > 0
-            type: Kirigami.MessageType.Warning
-            text: {
-                switch (popup.powerProfile.performanceDegraded) {
-                case "lap-detected": return qsTr("Performance reduced while the device is on your lap")
-                case "high-operating-temperature": return qsTr("Performance reduced due to high temperature")
-                default: return qsTr("Performance reduced")
-                }
-            }
-        }
-
-        Kirigami.InlineMessage {
-            objectName: "profileHold"
-            Layout.fillWidth: true
-            visible: popup.powerProfile.available && popup.powerProfile.hasHolds
-            type: Kirigami.MessageType.Information
-            text: qsTr("An application is holding a power profile")
-        }
-
-        RowLayout {
-            objectName: "nightLightRow"
-            visible: popup.nightLight.available
+        ColumnLayout {
+            id: homeContent
             spacing: Kirigami.Units.smallSpacing
 
-            NightLightIcon {
-                id: nightLightIcon
-                objectName: "nightLightPopupIcon"
-                nightLight: popup.nightLight
-            }
-
-            ColumnLayout {
+            RowLayout {
+                objectName: "popupHeader"
                 Layout.fillWidth: true
-                spacing: 0
+                spacing: Kirigami.Units.smallSpacing
 
                 Kirigami.Heading {
+                    objectName: "popupTitle"
+                    Layout.fillWidth: true
                     level: 3
-                    text: qsTr("Night Light")
+                    text: qsTr("Control Center")
                 }
 
-                PlasmaComponents.Label {
-                    objectName: "nightLightStatus"
-                    text: {
-                        if (popup.nightLight.inhibited)
-                            return qsTr("Inhibited")
-                        if (nightLightIcon.shiftingTemperature)
-                            return qsTr("%1 K").arg(popup.nightLight.currentTemperature)
-                        return popup.nightLight.enabled ? qsTr("Idle") : qsTr("Off")
+                PlasmaComponents.ToolButton {
+                    objectName: "pinButton"
+                    checkable: true
+                    checked: popup.pinned
+                    icon.name: "window-pin-symbolic"
+                    Accessible.name: qsTr("Keep popup open")
+                    onClicked: popup.pinned = checked
+                }
+
+                PlasmaComponents.ToolButton {
+                    objectName: "settingsButton"
+                    icon.name: "settings-configure-symbolic"
+                    Accessible.name: qsTr("Open System Settings")
+                    onClicked: popup.settingsRequested("")
+                }
+            }
+
+            GridLayout {
+                objectName: "quickToggleGrid"
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: Kirigami.Units.smallSpacing
+                rowSpacing: Kirigami.Units.smallSpacing
+                visible: popup.nightLight.available
+
+                PlasmaComponents.Button {
+                    id: nightLightTile
+                    objectName: "nightLightTile"
+                    Layout.fillWidth: true
+                    visible: popup.nightLight.available
+                    checkable: true
+                    checked: popup.nightLight.enabled && !popup.nightLight.inhibited
+                    Accessible.name: qsTr("Night Light")
+                    Accessible.description: nightLightStatusLabel.text
+                    onClicked: popup.nightLight.toggleInhibition()
+
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+
+                        NightLightIcon {
+                            id: nightLightIcon
+                            objectName: "nightLightPopupIcon"
+                            nightLight: popup.nightLight
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            PlasmaComponents.Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Night Light")
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+
+                            PlasmaComponents.Label {
+                                id: nightLightStatusLabel
+                                objectName: "nightLightStatus"
+                                Layout.fillWidth: true
+                                text: {
+                                    if (popup.nightLight.inhibited)
+                                        return qsTr("Inhibited")
+                                    if (nightLightIcon.shiftingTemperature)
+                                        return qsTr("%1 K").arg(popup.nightLight.currentTemperature)
+                                    return popup.nightLight.enabled ? qsTr("Idle") : qsTr("Off")
+                                }
+                                color: Kirigami.Theme.disabledTextColor
+                                elide: Text.ElideRight
+                            }
+                        }
                     }
                 }
             }
 
+            BrightnessSection {
+                brightness: popup.brightness
+            }
+
             PlasmaComponents.Button {
-                objectName: "nightLightToggle"
-                text: popup.nightLight.inhibitionHeld ? qsTr("Resume") : qsTr("Pause")
-                Accessible.name: popup.nightLight.inhibitionHeld ? qsTr("Resume Night Light")
-                                                                : qsTr("Pause Night Light")
-                onClicked: popup.nightLight.toggleInhibition()
+                id: batteryCard
+                objectName: "batteryCard"
+                Layout.fillWidth: true
+                visible: popup.battery.available || popup.powerProfile.available
+                Accessible.name: batteryCardTitle.text
+                onClicked: popup.subViewRequested("battery")
+
+                contentItem: RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Kirigami.Icon {
+                        objectName: "batteryPopupIcon"
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                        Layout.preferredHeight: Layout.preferredWidth
+                        source: popup.battery.available ? popup.battery.iconName : "battery-profile-balanced-symbolic"
+                        fallback: "battery-good-symbolic"
+                        isMask: true
+                        color: popup.battery.available && popup.battery.charging
+                            ? Kirigami.Theme.highlightColor
+                            : Kirigami.Theme.textColor
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        PlasmaComponents.Label {
+                            id: batteryCardTitle
+                            objectName: "batteryCardTitle"
+                            Layout.fillWidth: true
+                            text: popup.battery.available
+                                ? qsTr("Battery %1%").arg(popup.battery.percentage)
+                                : qsTr("Power Profile")
+                            font.bold: true
+                            elide: Text.ElideRight
+                        }
+
+                        PlasmaComponents.Label {
+                            objectName: "batteryCardSubtitle"
+                            Layout.fillWidth: true
+                            text: popup.battery.available
+                                ? popup.battery.stateLabel
+                                : popup.powerProfile.activeProfile
+                            color: Kirigami.Theme.disabledTextColor
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Kirigami.Icon {
+                        Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                        Layout.preferredHeight: Layout.preferredWidth
+                        source: "go-next-symbolic"
+                        isMask: true
+                    }
+                }
+            }
+
+            VaultSection {
+                id: vaultSection
+                vault: popup.vault
+            }
+
+            PlasmaComponents.Label {
+                objectName: "emptyState"
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                visible: !popup.battery.available && !popup.brightness.available
+                    && !popup.nightLight.available && !popup.powerProfile.available
+                    && vaultSection.count === 0
+                text: qsTr("No controls available")
             }
         }
+    }
 
-        VaultSection {
-            id: vaultSection
-            vault: popup.vault
-        }
+    Component {
+        id: batterySubViewComponent
 
-        PlasmaComponents.Label {
-            objectName: "emptyState"
-            Layout.fillWidth: true
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            visible: !popup.battery.available && !popup.brightness.available && !popup.nightLight.available && !popup.powerProfile.available && vaultSection.count === 0
-            text: qsTr("No controls available")
+        BatterySubView {
+            battery: popup.battery
+            powerProfile: popup.powerProfile
+            onBackRequested: popup.subViewRequested("")
+            onSettingsRequested: kcm => popup.settingsRequested(kcm)
         }
     }
 }
