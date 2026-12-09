@@ -281,10 +281,10 @@ By default, `cxx-qt` builds **static** QML plugins (`PluginType::Static`) linked
 - **Object path:** `/modules/plasmavault`
 - **Interface:** `org.kde.plasmavault` (registered directly via `Q_CLASSINFO("D-Bus Interface", "org.kde.plasmavault")` on `PlasmaVaultService : public KDEDModule`, without a separate XML adaptor)
 
-**Methods & Signals identified in `plasmavault.so`:**
+KDE marks the following methods and signals `Q_SCRIPTABLE`. [Plasma 6.8.4 service.h](https://github.com/KDE/plasma-vault/blob/v6.8.4/kded/service.h)
 
 - **Core Vault Control Methods (confirmed in binary + KDE docs/client):**
-  - `availableDevices()` — returns `PlasmaVault::VaultInfoList` (`QList<PlasmaVault::VaultInfo>`)
+  - `availableDevices()` — returns `PlasmaVault::VaultInfoList` (`a(sssqsasb)`)
   - `hasOpenVaults()` — returns `bool`
   - `openVault(QString device)`
   - `closeVault(QString device)`
@@ -297,12 +297,12 @@ By default, `cxx-qt` builds **static** QML plugins (`PluginType::Static`) linked
   - `requestNewVault()`
   - `requestImportVault()`
   - `updateStatus()`
-- **Signals (`PlasmaVaultService` metaobject strings):**
+- **Signals**
   - `vaultAdded(PlasmaVault::VaultInfo vaultData)`
   - `vaultChanged(PlasmaVault::VaultInfo vaultData)`
   - `vaultRemoved(QString device)`
   - `hasOpenVaultsChanged(bool)`
 
-> **Explicit gaps for `org.kde.plasmavault`:**
-> 1. Live `busctl --user introspect org.kde.kded6 /modules/plasmavault` could not run (`Connection refused` on masked user session bus).
-> 2. Because `PlasmaVaultService` exports via Qt metaobject rather than an XML adaptor, the exact D-Bus wire signature of `PlasmaVault::VaultInfo` (beyond observing `QDBusArgument` marshalling operators for `QString`, `unsigned short`, `QList<QString>`, and `bool` in both `plasmavault.so` and `org.kde.plasma.vault.so`) and the distinction between `Q_SCRIPTABLE` methods vs. internal slots among the `PlasmaVaultService` symbols listed above could not be verified verbatim without fetching `service.h` / `vaultinfo.h` directly from `invent.kde.org/plasma/plasma-vault`.
+The Qt marshaller writes `VaultInfo` as `(sssqsasb)`. The fields in wire order are name, encrypted device path, mount point, unsigned 16-bit status, message, activities, and offline-only flag. The statuses for an open and a closed vault are `1` and `2`, respectively. [Plasma 6.8.4 vaultinfo.h](https://github.com/KDE/plasma-vault/blob/v6.8.4/common/vaultinfo.h)
+
+The live user session bus was inaccessible during this research (`Connection refused`).

@@ -12,6 +12,7 @@ PlasmaComponents.ToolButton {
     required property QtObject brightness
     required property QtObject nightLight
     required property QtObject powerProfile
+    required property QtObject vault
     property bool vertical: false
     property bool expanded: false
     property bool expandedOnPress: false
@@ -28,9 +29,14 @@ PlasmaComponents.ToolButton {
         ? qsTr("Control Tray, battery %1%").arg(battery.percentage)
         : qsTr("Control Tray")
 
-    Accessible.name: profileIcon.visible
-        ? qsTr("%1, %2").arg(batteryStatus).arg(profileIcon.profileLabel)
-        : batteryStatus
+    Accessible.name: {
+        const parts = [batteryStatus]
+        if (profileIcon.visible)
+            parts.push(profileIcon.profileLabel)
+        if (vaultIndicator.visible)
+            parts.push(qsTr("open vaults"))
+        return parts.join(", ")
+    }
     Accessible.description: !nightLightIcon.visible ? ""
         : nightLight.inhibited ? qsTr("Night Light inhibited") : qsTr("Night Light active")
     Accessible.checkable: true
@@ -69,7 +75,7 @@ PlasmaComponents.ToolButton {
     }
 
     contentItem: GridLayout {
-        columns: strip.vertical ? 1 : 4
+        columns: strip.vertical ? 1 : -1
         columnSpacing: Kirigami.Units.smallSpacing
         rowSpacing: Kirigami.Units.smallSpacing
 
@@ -114,6 +120,20 @@ PlasmaComponents.ToolButton {
             Layout.maximumWidth: Layout.preferredWidth
             Layout.maximumHeight: Layout.preferredHeight
             source: powerSaver ? "battery-profile-powersave-symbolic" : "battery-profile-performance-symbolic"
+            isMask: true
+            color: Kirigami.Theme.highlightColor
+        }
+
+        Kirigami.Icon {
+            id: vaultIndicator
+            objectName: "vaultIndicator"
+            Layout.alignment: Qt.AlignCenter
+            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+            Layout.preferredHeight: Layout.preferredWidth
+            Layout.maximumWidth: Layout.preferredWidth
+            Layout.maximumHeight: Layout.preferredHeight
+            visible: strip.vault.available && strip.vault.hasOpenVaults
+            source: "plasmavault-symbolic"
             isMask: true
             color: Kirigami.Theme.highlightColor
         }

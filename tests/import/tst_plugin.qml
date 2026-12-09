@@ -20,6 +20,9 @@ TestCase {
     PowerProfileController {
         id: powerProfile
     }
+
+    VaultController {
+        id: vault
     }
 
     function test_batteryControllerIsRegistered() {
@@ -58,5 +61,13 @@ TestCase {
         compare(typeof powerProfile.hasHolds, "boolean")
         compare(typeof powerProfile.requestProfile, "function")
     }
+
+    function test_vaultControllerIsRegistered() {
+        compare(typeof vault.available, "boolean")
+        compare(typeof vault.hasOpenVaults, "boolean")
+        compare(typeof vault.entries.length, "number")
+        compare(typeof vault.openVault, "function")
+        compare(typeof vault.closeVault, "function")
+        compare(typeof vault.openVaultInFileManager, "function")
     }
 }

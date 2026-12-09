@@ -1,12 +1,14 @@
 # Control Tray
 
 Control Tray is a standalone Plasma 6 panel widget. The Compact Strip shows
-Battery charge on horizontal panels and a Battery icon on vertical panels.
+Battery charge on horizontal panels, a Battery icon on vertical panels,
+active/inhibited Night Light, non-balanced Power Profiles, and open Plasma Vaults.
 Left-click to open or close the Expanded Popup with charge state and time
-estimates and a Screen Brightness slider for each controllable display.
-Scroll over the Compact Strip to adjust the built-in display or the first
-controllable display when there is no built-in display. When Battery is
-unavailable, the strip shows a brightness icon.
+estimates, per-display Screen Brightness sliders, Night Light inhibit toggle,
+3-way Power Profile selector, and inline Plasma Vault open/close/browse controls.
+Scroll over the Compact Strip to adjust the built-in display (or first
+controllable display) brightness, and middle-click to toggle Night Light.
+When Battery is unavailable, the strip shows a brightness icon.
 
 ## Build and test
 
@@ -21,7 +23,8 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Cargo tests use fake UPower and PowerDevil adapters. CTest runs the offscreen
+Cargo tests use fake UPower, PowerDevil, KWin Night Light, Power Profiles,
+and Plasma Vault adapters. CTest runs the offscreen
 QML behavior tests and loads the compiled `dev.hermar.customtray` module in a
 second test.
 

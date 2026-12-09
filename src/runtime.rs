@@ -10,6 +10,7 @@ use crate::{
     brightness::{Command, Display, powerdevil::PowerDevil, watch_brightness},
     night_light::{NightLight, kwin::KWinNightLight, watch_night_light},
     power_profile::{PowerProfile, Profile, ppd::PowerProfilesDaemon, watch_power_profiles},
+    vault::{VaultRequest, Vaults, plasma::PlasmaVault, watch_vaults},
 };
 
 pub(crate) struct Background {
@@ -19,6 +20,8 @@ pub(crate) struct Background {
     pub brightness_commands: mpsc::Sender<Command>,
     pub power_profile: watch::Receiver<Option<PowerProfile>>,
     pub profile_requests: watch::Sender<Option<Profile>>,
+    pub vaults: watch::Receiver<Option<Vaults>>,
+    pub vault_requests: mpsc::Sender<VaultRequest>,
 }
 
 pub(crate) fn background() -> Option<&'static Background> {
@@ -65,6 +68,17 @@ pub(crate) fn background() -> Option<&'static Background> {
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
             });
+
+            let (vault_status, vaults) = watch::channel(None);
+            let (vault_requests, mut vault_commands) = mpsc::channel(16);
+            runtime.spawn(async move {
+                loop {
+                    if let Ok(service) = PlasmaVault::connect().await {
+                        watch_vaults(service, vault_status.clone(), &mut vault_commands).await;
+                    }
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            });
             Some(Background {
                 runtime,
                 battery,
@@ -72,6 +86,8 @@ pub(crate) fn background() -> Option<&'static Background> {
                 brightness_commands,
                 power_profile,
                 profile_requests,
+                vaults,
+                vault_requests,
             })
         })
         .as_ref()
