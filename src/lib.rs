@@ -1,7 +1,5 @@
 #[cfg(any(feature = "qt-plugin", test))]
 mod airplane_mode;
-#[cfg(feature = "qt-plugin")]
-mod airplane_mode_controller;
 #[cfg(any(feature = "qt-plugin", test))]
 mod audio;
 #[cfg(feature = "qt-plugin")]
@@ -48,3 +46,14 @@ mod service_owner;
 mod vault;
 #[cfg(feature = "qt-plugin")]
 mod vault_controller;
+
+#[cfg(any(feature = "qt-plugin", test))]
+pub(crate) fn publish_if_changed<T: PartialEq>(status: &tokio::sync::watch::Sender<T>, next: T) {
+    status.send_if_modified(|current| {
+        if *current == next {
+            return false;
+        }
+        *current = next;
+        true
+    });
+}

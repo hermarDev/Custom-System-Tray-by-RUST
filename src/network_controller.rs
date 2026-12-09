@@ -4,6 +4,7 @@ use cxx_qt::{CxxQtType, Initialize, Threading};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QVariant};
 
 use crate::{
+    airplane_mode::{AirplaneModeCommand, AirplaneModeState},
     network::{AccessPointGroup, NetworkCommand, NetworkStatus},
     runtime::{Subscription, background, spawn_watch},
 };
@@ -30,6 +31,8 @@ mod ffi {
         #[qproperty(bool, has_hotspot_profile, cxx_name = "hasHotspotProfile", READ, NOTIFY = status_changed)]
         #[qproperty(bool, hotspot_active, cxx_name = "hotspotActive", READ, NOTIFY = status_changed)]
         #[qproperty(QVariant, access_points, cxx_name = "accessPoints", READ, NOTIFY = status_changed)]
+        #[qproperty(bool, airplane_mode_available, cxx_name = "airplaneModeAvailable", READ, NOTIFY = status_changed)]
+        #[qproperty(bool, airplane_mode_active, cxx_name = "airplaneModeActive", READ, NOTIFY = status_changed)]
         type NetworkController = super::NetworkControllerRust;
 
         #[qsignal]
@@ -65,8 +68,8 @@ mod ffi {
         fn toggle_hotspot(self: &NetworkController);
 
         #[qinvokable]
-        #[cxx_name = "requestScan"]
-        fn request_scan(self: &NetworkController);
+        #[cxx_name = "toggleAirplaneMode"]
+        fn toggle_airplane_mode(self: &NetworkController);
     }
 
     impl cxx_qt::Threading for NetworkController {}
@@ -85,7 +88,10 @@ pub struct NetworkControllerRust {
     hotspot_active: bool,
     access_points: QVariant,
     raw_access_points: Vec<AccessPointGroup>,
+    airplane_mode_available: bool,
+    airplane_mode_active: bool,
     updates: Option<Subscription>,
+    airplane_updates: Option<Subscription>,
 }
 
 impl Default for NetworkControllerRust {
@@ -97,12 +103,15 @@ impl Default for NetworkControllerRust {
             connected: false,
             connecting: false,
             active_ssid: QString::default(),
-            icon_name: QString::from("network-wireless-offline-symbolic"),
+            icon_name: QString::from("network-wireless-disconnected-symbolic"),
             has_hotspot_profile: false,
             hotspot_active: false,
             access_points: QVariant::from(&QList::<QVariant>::default()),
             raw_access_points: Vec::new(),
+            airplane_mode_available: false,
+            airplane_mode_active: false,
             updates: None,
+            airplane_updates: None,
         }
     }
 }
@@ -118,6 +127,13 @@ impl Initialize for ffi::NetworkController {
                 .queue(move |controller| controller.apply(status))
                 .is_ok()
         });
+        let qt_thread = self.qt_thread();
+        self.as_mut().rust_mut().airplane_updates =
+            spawn_watch(background.airplane_mode.clone(), move |state| {
+                qt_thread
+                    .queue(move |controller| controller.apply_airplane_mode(state))
+                    .is_ok()
+            });
     }
 }
 
@@ -181,7 +197,7 @@ impl ffi::NetworkController {
                 data.connected = false;
                 data.connecting = false;
                 data.active_ssid = QString::default();
-                data.icon_name = QString::from("network-wireless-offline-symbolic");
+                data.icon_name = QString::from("network-wireless-disconnected-symbolic");
                 data.has_hotspot_profile = false;
                 data.hotspot_active = false;
                 data.access_points = QVariant::from(&QList::<QVariant>::default());
@@ -228,12 +244,23 @@ impl ffi::NetworkController {
         self.send(NetworkCommand::DisconnectActive);
     }
 
+    fn apply_airplane_mode(mut self: Pin<&mut Self>, state: AirplaneModeState) {
+        let mut data = self.as_mut().rust_mut();
+        data.airplane_mode_available = state.available;
+        data.airplane_mode_active = state.active;
+        self.status_changed();
+    }
+
     fn toggle_hotspot(&self) {
         self.send(NetworkCommand::ToggleHotspot);
     }
 
-    fn request_scan(&self) {
-        self.send(NetworkCommand::RequestScan);
+    fn toggle_airplane_mode(&self) {
+        if let Some(background) = background() {
+            let _ = background
+                .airplane_mode_commands
+                .try_send(AirplaneModeCommand::Toggle);
+        }
     }
 
     fn send(&self, command: NetworkCommand) {

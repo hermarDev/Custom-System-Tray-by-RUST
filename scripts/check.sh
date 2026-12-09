@@ -26,5 +26,5 @@ while IFS= read -r icon; do
     echo "error: QML fallback icon '$icon' not found in /usr/share/icons/breeze" >&2
     exit 1
   fi
-done < <(grep -hoE 'fallback:\s*"[^"]+"' "${QML_FILES[@]}" | sed -E 's/.*"([^"]+)".*/\1/' | sort -u)
+done < <(grep -hoE '(icon\.name|source|fallback):\s*"[^"]+"' "${QML_FILES[@]}" | sed -E 's/.*"([^"]+)".*/\1/' | sort -u)
 QT_QPA_PLATFORM=offscreen ctest --test-dir "$BUILD_DIR" --output-on-failure

@@ -4,7 +4,7 @@ use zbus::{Connection, connection, fdo::DBusProxy, names::OwnedUniqueName};
 
 use crate::service_owner::ServiceOwner;
 
-use super::{PowerActionBackend, PowerActionCapabilities};
+use super::{Capability, PowerActionBackend, PowerActionCapabilities};
 
 const LOGIN1_SERVICE: &str = "org.freedesktop.login1";
 const LOGIN1_PATH: &str = "/org/freedesktop/login1";
@@ -93,12 +93,17 @@ async fn call_capability(
 async fn read_login1_capabilities(
     system: &Connection,
     owner: &OwnedUniqueName,
-) -> zbus::Result<(String, String, String)> {
-    tokio::try_join!(
+) -> zbus::Result<(Capability, Capability, Capability)> {
+    let (suspend, hibernate, power_off) = tokio::try_join!(
         call_capability(system, owner, "CanSuspend"),
         call_capability(system, owner, "CanHibernate"),
         call_capability(system, owner, "CanPowerOff"),
-    )
+    )?;
+    Ok((
+        Capability::parse(&suspend),
+        Capability::parse(&hibernate),
+        Capability::parse(&power_off),
+    ))
 }
 
 impl PowerActionBackend for SystemPowerActions {
@@ -107,7 +112,7 @@ impl PowerActionBackend for SystemPowerActions {
             .await?
             .is_some();
 
-        let (can_suspend, can_hibernate, can_power_off) =
+        let (can_suspend, can_hibernate, can_power_off, login1_present) =
             if let Some(owner) = name_owner(&self.system, LOGIN1_SERVICE).await? {
                 match self
                     .login1_owner_changes
@@ -117,18 +122,17 @@ impl PowerActionBackend for SystemPowerActions {
                     )
                     .await
                 {
-                    Some(result) => result?,
-                    None => (String::new(), String::new(), String::new()),
+                    Some(result) => {
+                        let (s, h, p) = result?;
+                        (s, h, p, true)
+                    }
+                    None => (Capability::Na, Capability::Na, Capability::Na, false),
                 }
             } else {
-                (String::new(), String::new(), String::new())
+                (Capability::Na, Capability::Na, Capability::Na, false)
             };
 
-        if !screen_saver_available
-            && can_suspend.is_empty()
-            && can_hibernate.is_empty()
-            && can_power_off.is_empty()
-        {
+        if !screen_saver_available && !login1_present {
             return Ok(None);
         }
 

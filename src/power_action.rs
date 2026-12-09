@@ -22,12 +22,37 @@ pub(crate) enum PowerActionCommand {
     PowerOff,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Capability {
+    Yes,
+    Challenge,
+    No,
+    #[default]
+    Na,
+}
+
+impl Capability {
+    #[cfg(feature = "qt-plugin")]
+    pub(crate) fn parse(raw: &str) -> Self {
+        match raw {
+            "yes" => Self::Yes,
+            "challenge" => Self::Challenge,
+            "no" => Self::No,
+            _ => Self::Na,
+        }
+    }
+
+    pub(crate) fn is_available(self) -> bool {
+        matches!(self, Self::Yes | Self::Challenge)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PowerActionCapabilities {
     pub screen_saver_available: bool,
-    pub can_suspend: String,
-    pub can_hibernate: String,
-    pub can_power_off: String,
+    pub can_suspend: Capability,
+    pub can_hibernate: Capability,
+    pub can_power_off: Capability,
 }
 
 pub(crate) trait PowerActionBackend {
@@ -44,9 +69,9 @@ pub(crate) trait PowerActionBackend {
 impl PowerActionCapabilities {
     pub(crate) fn into_actions(self) -> PowerActions {
         let can_lock = self.screen_saver_available;
-        let can_suspend = is_available(&self.can_suspend);
-        let can_hibernate = is_available(&self.can_hibernate);
-        let can_power_off = is_available(&self.can_power_off);
+        let can_suspend = self.can_suspend.is_available();
+        let can_hibernate = self.can_hibernate.is_available();
+        let can_power_off = self.can_power_off.is_available();
         PowerActions {
             available: can_lock || can_suspend || can_hibernate || can_power_off,
             can_lock,
@@ -55,10 +80,6 @@ impl PowerActionCapabilities {
             can_power_off,
         }
     }
-}
-
-fn is_available(capability: &str) -> bool {
-    matches!(capability, "yes" | "challenge")
 }
 
 pub(crate) async fn watch_power_actions(
@@ -74,7 +95,7 @@ pub(crate) async fn watch_power_actions(
             .flatten()
             .map(PowerActionCapabilities::into_actions)
             .unwrap_or_default();
-        publish(status, next);
+        crate::publish_if_changed(status, next);
 
         tokio::select! {
             biased;
@@ -105,17 +126,7 @@ pub(crate) async fn watch_power_actions(
             () = tokio::time::sleep(Duration::from_secs(2)), if retry_snapshot => {},
         }
     }
-    publish(status, PowerActions::default());
-}
-
-fn publish(status: &watch::Sender<PowerActions>, next: PowerActions) {
-    status.send_if_modified(|current| {
-        if *current == next {
-            return false;
-        }
-        *current = next;
-        true
-    });
+    crate::publish_if_changed(status, PowerActions::default());
 }
 
 #[cfg(test)]

@@ -304,3 +304,50 @@ WhenFullscreen=true
     let other_section = "[Other]\nUntil=2026-12-09T06:00:00Z\n";
     assert_eq!(parse_plasmanotifyrc_until(other_section), None);
 }
+
+#[tokio::test]
+async fn refreshes_when_manual_until_expires_while_inhibited_remains_true() {
+    let soon = SystemTime::now() + Duration::from_millis(40);
+    let fake = FakeDnd::default();
+    {
+        let mut state = fake.state.lock().unwrap();
+        state.owner = Some(1);
+        state.inhibited = true;
+        state.external_inhibited = true;
+        state.manual_until = Some(soon);
+    }
+
+    let (cmd_tx, mut cmd_rx) = mpsc::channel(4);
+    let (status_tx, mut status_rx) = watch::channel(DndStatus::default());
+    let task = tokio::spawn({
+        let fake = fake.clone();
+        async move { watch_dnd(fake, &mut cmd_rx, &status_tx).await }
+    });
+
+    status_rx.changed().await.unwrap();
+    assert_eq!(
+        *status_rx.borrow(),
+        DndStatus {
+            available: true,
+            inhibited: true,
+            manual: true,
+        }
+    );
+
+    // Without any D-Bus PropertiesChanged signal, watch_dnd wakes when `Until` expires.
+    tokio::time::timeout(Duration::from_secs(1), status_rx.changed())
+        .await
+        .expect("expiry wakeup")
+        .unwrap();
+    assert_eq!(
+        *status_rx.borrow(),
+        DndStatus {
+            available: true,
+            inhibited: true,
+            manual: false,
+        }
+    );
+
+    drop(cmd_tx);
+    task.await.unwrap();
+}

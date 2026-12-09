@@ -16,17 +16,16 @@ ColumnLayout {
     objectName: "networkSubView"
     spacing: Kirigami.Units.smallSpacing
 
-    function strengthIcon(strength: int, security: string): string {
-        const suffix = security !== "open" ? "-locked-symbolic" : "-symbolic"
+    function strengthIcon(strength: int): string {
         if (strength >= 75)
-            return "network-wireless-signal-excellent" + suffix
+            return "network-wireless-signal-excellent-symbolic"
         if (strength >= 50)
-            return "network-wireless-signal-good" + suffix
+            return "network-wireless-signal-good-symbolic"
         if (strength >= 25)
-            return "network-wireless-signal-ok" + suffix
+            return "network-wireless-signal-ok-symbolic"
         if (strength > 0)
-            return "network-wireless-signal-weak" + suffix
-        return "network-wireless-signal-none" + suffix
+            return "network-wireless-signal-weak-symbolic"
+        return "network-wireless-signal-none-symbolic"
     }
 
     RowLayout {
@@ -44,14 +43,6 @@ ColumnLayout {
             Layout.fillWidth: true
             level: 3
             text: qsTr("Wi-Fi")
-        }
-
-        PlasmaComponents.ToolButton {
-            objectName: "scanButton"
-            icon.name: "view-refresh-symbolic"
-            enabled: root.network.wifiEnabled && root.network.wifiHardwareEnabled
-            Accessible.name: qsTr("Scan for Wi-Fi networks")
-            onClicked: root.network.requestScan()
         }
 
         PlasmaComponents.Switch {
@@ -120,10 +111,20 @@ ColumnLayout {
                             Kirigami.Icon {
                                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                                 Layout.preferredHeight: Layout.preferredWidth
-                                source: root.strengthIcon(apItem.modelData.strength, apItem.modelData.security)
+                                source: root.strengthIcon(apItem.modelData.strength)
                                 fallback: "network-wireless-symbolic"
                                 isMask: true
                                 color: apItem.modelData.active ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                            }
+
+                            Kirigami.Icon {
+                                objectName: "apLockIcon"
+                                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                Layout.preferredHeight: Layout.preferredWidth
+                                visible: apItem.modelData.security !== "open"
+                                source: "object-locked-symbolic"
+                                isMask: true
+                                color: apItem.modelData.active ? Kirigami.Theme.highlightColor : Kirigami.Theme.disabledTextColor
                             }
 
                             PlasmaComponents.Label {

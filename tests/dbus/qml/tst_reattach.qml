@@ -13,11 +13,10 @@ TestCase {
     PowerProfileController { id: powerProfile }
     VaultController { id: vault }
     NetworkController { id: network }
-    AirplaneModeController { id: airplaneMode }
     PowerActionController { id: powerAction }
 
     function test_allSubsystemsReattachAfterTheirOwnersExit() {
-        const controllers = [battery, bluetooth, brightness, dnd, nightLight, powerProfile, vault, network, airplaneMode, powerAction]
+        const controllers = [battery, bluetooth, brightness, dnd, nightLight, powerProfile, vault, network, powerAction]
         for (const controller of controllers)
             compare(controller.available, false)
 
@@ -38,7 +37,7 @@ TestCase {
         compare(network.connected, true)
         compare(network.hasHotspotProfile, true)
         compare(network.accessPoints.length, 2)
-        compare(airplaneMode.active, false)
+        compare(network.airplaneModeActive, false)
         compare(powerAction.canLock, true)
         compare(powerAction.canSuspend, false)
         compare(powerAction.canHibernate, false)
@@ -84,20 +83,20 @@ TestCase {
         compare(powerProfile.activeProfile, "performance")
         compare(vault.entries[0].name, "Replacement vault")
         compare(network.activeSsid, "ReplacementWifi")
-        compare(airplaneMode.active, false)
+        compare(network.airplaneModeActive, false)
         compare(powerAction.canLock, true)
         compare(powerAction.canSuspend, true)
         compare(powerAction.canHibernate, true)
         compare(powerAction.canPowerOff, true)
 
         console.info("Allow replacement radio writes")
-        airplaneMode.toggle()
-        tryCompare(airplaneMode, "active", true, 1500)
+        network.toggleAirplaneMode()
+        tryCompare(network, "airplaneModeActive", true, 1500)
         compare(network.wifiEnabled, false)
         compare(bluetooth.powered, false)
 
-        airplaneMode.toggle()
-        tryCompare(airplaneMode, "active", false, 1500)
+        network.toggleAirplaneMode()
+        tryCompare(network, "airplaneModeActive", false, 1500)
         compare(network.wifiEnabled, true)
         compare(bluetooth.powered, true)
 
@@ -122,7 +121,7 @@ TestCase {
         nightLight.toggleInhibition()
         tryCompare(nightLight, "available", false, 1500)
         compare(nightLight.inhibitionHeld, false)
-        for (const controller of [battery, bluetooth, brightness, dnd, powerProfile, vault, network, airplaneMode, powerAction])
+        for (const controller of [battery, bluetooth, brightness, dnd, powerProfile, vault, network, powerAction])
             verify(controller.available)
     }
 }

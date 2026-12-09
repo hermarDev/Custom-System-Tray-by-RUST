@@ -63,10 +63,7 @@ async fn enabling_snapshots_and_disables_all_radios_and_disabling_restores_prior
         }
     );
 
-    cmd_tx
-        .send(AirplaneModeCommand::SetActive(true))
-        .await
-        .unwrap();
+    cmd_tx.send(AirplaneModeCommand::Toggle).await.unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
 
     assert_eq!(
@@ -104,10 +101,7 @@ async fn enabling_snapshots_and_disables_all_radios_and_disabling_restores_prior
 
     // Disable Airplane Mode: only Wi-Fi and hci0 (which were on) should be restored;
     // WWAN and hci1 (which were off) must stay off.
-    cmd_tx
-        .send(AirplaneModeCommand::SetActive(false))
-        .await
-        .unwrap();
+    cmd_tx.send(AirplaneModeCommand::Toggle).await.unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
 
     assert_eq!(

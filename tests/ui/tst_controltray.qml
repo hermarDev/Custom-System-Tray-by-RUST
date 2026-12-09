@@ -216,7 +216,10 @@ Item {
         property bool hasHotspotProfile: false
         property bool hotspotActive: false
         property var accessPoints: []
+        property bool airplaneModeAvailable: false
+        property bool airplaneModeActive: false
         property var commands: []
+        property var airplaneModeCalls: []
 
         function setWifiEnabled(enabled) {
             wifiEnabled = enabled
@@ -239,25 +242,9 @@ Item {
             hotspotActive = !hotspotActive
             commands.push(["toggleHotspot"])
         }
-        function requestScan() {
-            commands.push(["requestScan"])
-        }
-    }
-
-    QtObject {
-        id: fakeAirplaneMode
-        property bool available: false
-        property bool active: false
-        property var calls: []
-
-        function toggle() {
-            calls = [...calls, ["toggle"]]
-            active = !active
-        }
-
-        function setActive(value) {
-            calls = [...calls, ["setActive", value]]
-            active = value
+        function toggleAirplaneMode() {
+            airplaneModeCalls = [...airplaneModeCalls, ["toggle"]]
+            airplaneModeActive = !airplaneModeActive
         }
     }
 
@@ -284,8 +271,6 @@ Item {
         brightness: fakeBrightness
         dnd: fakeDnd
         nightLight: fakeNightLight
-        powerProfile: fakePowerProfile
-        vault: fakeVault
         network: fakeNetwork
         activeSubView: popup.activeSubView
         onExpansionRequested: value => expanded = value
@@ -304,7 +289,6 @@ Item {
         powerProfile: fakePowerProfile
         vault: fakeVault
         network: fakeNetwork
-        airplaneMode: fakeAirplaneMode
         powerAction: fakePowerAction
         visible: strip.expanded
         onSubViewRequested: subView => activeSubView = subView
@@ -383,10 +367,10 @@ Item {
             fakeNetwork.hasHotspotProfile = false
             fakeNetwork.hotspotActive = false
             fakeNetwork.accessPoints = []
+            fakeNetwork.airplaneModeAvailable = false
+            fakeNetwork.airplaneModeActive = false
             fakeNetwork.commands = []
-            fakeAirplaneMode.available = false
-            fakeAirplaneMode.active = false
-            fakeAirplaneMode.calls = []
+            fakeNetwork.airplaneModeCalls = []
             fakePowerAction.available = false
             fakePowerAction.canLock = false
             fakePowerAction.canSuspend = false
@@ -438,15 +422,16 @@ Item {
             const controlCenter = findChild(strip, "controlCenterIcon")
             const batteryIcon = findChild(popup, "batteryPopupIcon")
             const brightnessIcon = findChild(popup, "brightnessHigh0")
-            const nightLight = findChild(strip, "nightLightIndicator")
             const nightLightPopup = findChild(popup, "nightLightPopupIcon")
             const vault = findChild(popup, "vaultRows")
             const vaultToggle = findChild(vault.itemAt(0), "vaultToggle")
             const empty = findChild(popup, "emptyState")
             verify(!empty.visible)
             verify(controlCenter && controlCenter.visible)
-            for (const icon of [indicator, batteryIcon, brightnessIcon, nightLight, nightLightPopup,
-                                findChild(strip, "powerProfileIcon"), findChild(strip, "vaultIndicator")]) {
+            verify(!findChild(strip, "nightLightIndicator"))
+            verify(!findChild(strip, "powerProfileIcon"))
+            verify(!findChild(strip, "vaultIndicator"))
+            for (const icon of [indicator, batteryIcon, brightnessIcon, nightLightPopup]) {
                 verify(icon && icon.visible)
                 compare(icon.color, icon.Kirigami.Theme.highlightColor)
             }
@@ -778,27 +763,16 @@ Item {
             verify(strip.visible)
         }
 
-        function test_compactStripShowsNightLightOnlyWhileActiveOrInhibited() {
-            const icon = findChild(strip, "nightLightIndicator")
-            verify(icon !== null)
-            fakeNightLight.available = true
-            verify(!icon.visible, "Neutral daytime temperature")
-
-            fakeNightLight.currentTemperature = 4200
-            verify(icon.visible)
-            compare(icon.source, "redshift-status-on-symbolic")
-
-            fakeNightLight.enabled = false
-            fakeNightLight.running = false
-            verify(!icon.visible)
-
-            fakeNightLight.inhibited = true
-            verify(icon.visible)
-            compare(icon.source, "redshift-status-off-symbolic")
-            compare(icon.color, icon.Kirigami.Theme.highlightColor)
-
-            fakeNightLight.available = false
-            verify(!icon.visible)
+        function test_compactStripCapsAtSixIndicators() {
+            verify(findChild(strip, "dndIndicator") !== null)
+            verify(findChild(strip, "audioButton") !== null)
+            verify(findChild(strip, "bluetoothButton") !== null)
+            verify(findChild(strip, "networkButton") !== null)
+            verify(findChild(strip, "batteryButton") !== null)
+            verify(findChild(strip, "controlCenterButton") !== null)
+            verify(!findChild(strip, "nightLightIndicator"))
+            verify(!findChild(strip, "powerProfileIcon"))
+            verify(!findChild(strip, "vaultIndicator"))
         }
 
         function test_middleClickTogglesInhibitionWithoutOpeningPopup() {
@@ -854,48 +828,6 @@ Item {
             fakeNightLight.enabled = false
             compare(status.text, "Off")
             compare(icon.source, "redshift-status-off-symbolic")
-        }
-
-        function test_compactStripShowsOnlyNonBalancedPowerProfiles() {
-            fakePowerProfile.available = true
-            const batteryIcon = findChild(strip, "indicatorIcon")
-            const profileIcon = findChild(strip, "powerProfileIcon")
-            verify(profileIcon)
-            verify(!profileIcon.visible)
-
-            fakePowerProfile.activeProfile = "power-saver"
-            verify(profileIcon.visible)
-            compare(profileIcon.source, "battery-profile-powersave-symbolic")
-            tryVerify(() => profileIcon.x > batteryIcon.x)
-
-            fakePowerProfile.activeProfile = "performance"
-            compare(profileIcon.source, "battery-profile-performance-symbolic")
-            strip.vertical = true
-            tryVerify(() => profileIcon.y > batteryIcon.y)
-
-            fakePowerProfile.available = false
-            verify(!profileIcon.visible)
-        }
-
-        function test_compactStripShowsOpenVaultsInBothPanelOrientations() {
-            const indicator = findChild(strip, "vaultIndicator")
-            const batteryIcon = findChild(strip, "indicatorIcon")
-            verify(!indicator.visible)
-
-            fakeVault.hasOpenVaults = true
-            verify(indicator.visible)
-            compare(indicator.source, "plasmavault-symbolic")
-            tryVerify(() => indicator.x > batteryIcon.x)
-
-            strip.vertical = true
-            tryVerify(() => indicator.y > batteryIcon.y)
-
-            fakeVault.available = false
-            verify(!indicator.visible)
-            fakeVault.available = true
-            verify(indicator.visible)
-            fakeVault.hasOpenVaults = false
-            verify(!indicator.visible)
         }
 
         function test_popupListsVaultsAndOffersActionsForEachVaultsState() {
@@ -1050,6 +982,8 @@ Item {
             const stripBtn = findChild(strip, "networkButton")
             const stripIcon = findChild(strip, "networkIndicatorIcon")
             verify(stripBtn && stripBtn.visible)
+            waitForRendering(strip)
+            tryVerify(() => stripBtn.width > 0 && stripBtn.height > 0)
             compare(stripIcon.color, stripIcon.Kirigami.Theme.textColor)
             mouseClick(stripBtn)
             verify(strip.expanded)
@@ -1107,18 +1041,18 @@ Item {
             verify(tile)
             verify(!tile.visible)
 
-            fakeAirplaneMode.available = true
+            fakeNetwork.airplaneModeAvailable = true
             verify(tile.visible)
             verify(!tile.checked)
             compare(findChild(tile, "airplaneModeStatus").text, "Off")
 
             mouseClick(tile)
-            compare(fakeAirplaneMode.calls, [["toggle"]])
+            compare(fakeNetwork.airplaneModeCalls, [["toggle"]])
             verify(tile.checked)
             compare(findChild(tile, "airplaneModeStatus").text, "On")
 
             // External radio state change updates tile live
-            fakeAirplaneMode.active = false
+            fakeNetwork.airplaneModeActive = false
             verify(!tile.checked)
             compare(findChild(tile, "airplaneModeStatus").text, "Off")
         }
@@ -1448,6 +1382,63 @@ Item {
             // When all other subsystems are also unavailable, emptyState reappears.
             fakeBattery.available = false
             tryCompare(empty, "visible", true)
+        }
+
+        function test_homeTilesPreserveReactiveCheckedBindingAfterClick() {
+            strip.expanded = true
+            fakeNetwork.available = true
+            fakeNetwork.wifiEnabled = true
+            fakeNetwork.wifiHardwareEnabled = true
+            fakeNetwork.connected = true
+            fakeNetwork.hasHotspotProfile = true
+            fakeNetwork.hotspotActive = false
+            fakeBluetooth.available = true
+            fakeBluetooth.powered = true
+            fakeNightLight.available = true
+            fakeNightLight.enabled = true
+            fakeNightLight.inhibited = false
+            fakeDnd.available = true
+            fakeDnd.inhibited = false
+            waitForRendering(popup)
+
+            // Click sub-view button; checked must stay bound to popup.network.connected (not toggle off).
+            const subViewBtn = findChild(popup, "networkSubViewButton")
+            verify(subViewBtn.checked)
+            mouseClick(subViewBtn)
+            verify(subViewBtn.checked)
+            fakeNetwork.connected = false
+            verify(!subViewBtn.checked)
+            fakeNetwork.connected = true
+            verify(subViewBtn.checked)
+
+            // Click toggle buttons when controller state flips externally afterwards; binding must survive.
+            mouseClick(findChild(popup, "backButton"))
+            waitForRendering(popup)
+            const netToggle = findChild(popup, "networkToggleButton")
+            const btPower = findChild(popup, "bluetoothPowerButton")
+            const hotspotTile = findChild(popup, "hotspotTile")
+            const nightLightTile = findChild(popup, "nightLightTile")
+            const dndTile = findChild(popup, "dndTile")
+
+            // Simulate no-op click (or external revert) by mutating backend after click.
+            mouseClick(hotspotTile)
+            fakeNetwork.hotspotActive = false
+            verify(!hotspotTile.checked)
+            fakeNetwork.hotspotActive = true
+            verify(hotspotTile.checked)
+
+            mouseClick(netToggle)
+            fakeNetwork.wifiEnabled = true
+            verify(netToggle.checked)
+            mouseClick(btPower)
+            fakeBluetooth.powered = true
+            verify(btPower.checked)
+            mouseClick(nightLightTile)
+            fakeNightLight.inhibited = false
+            verify(nightLightTile.checked)
+            mouseClick(dndTile)
+            fakeDnd.inhibited = false
+            verify(!dndTile.checked)
         }
     }
 }

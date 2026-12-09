@@ -56,10 +56,6 @@ PlasmoidItem {
         id: networkController
     }
 
-    AirplaneModeController {
-        id: airplaneModeController
-    }
-
     PowerActionController {
         id: powerActionController
     }
@@ -71,8 +67,6 @@ PlasmoidItem {
         brightness: brightnessController
         dnd: dndController
         nightLight: nightLightController
-        powerProfile: powerProfileController
-        vault: vaultController
         network: networkController
         vertical: tray.Plasmoid.formFactor === PlasmaCore.Types.Vertical
         expanded: tray.expanded
@@ -91,7 +85,6 @@ PlasmoidItem {
         powerProfile: powerProfileController
         vault: vaultController
         network: networkController
-        airplaneMode: airplaneModeController
         powerAction: powerActionController
         activeSubView: tray.activeSubView
         pinned: tray.popupPinned

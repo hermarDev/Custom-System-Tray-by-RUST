@@ -15,8 +15,6 @@ GridLayout {
     required property QtObject brightness
     required property QtObject dnd
     required property QtObject nightLight
-    required property QtObject powerProfile
-    required property QtObject vault
     required property QtObject network
     property bool vertical: false
     property bool expanded: false
@@ -47,6 +45,26 @@ GridLayout {
         }
     }
 
+    component WheelStepArea: MouseArea {
+        property int wheelRemainder: 0
+        signal stepped(int steps)
+
+        acceptedButtons: Qt.NoButton
+        onEnabledChanged: wheelRemainder = 0
+        onWheel: wheel => {
+            if (wheel.angleDelta.y === 0) {
+                wheel.accepted = false
+                return
+            }
+            wheelRemainder += wheel.angleDelta.y
+            const steps = Math.trunc(wheelRemainder / 120)
+            if (steps !== 0) {
+                wheelRemainder -= steps * 120
+                stepped(steps)
+            }
+        }
+    }
+
     PlasmaComponents.ToolButton {
         id: audioButton
         objectName: "audioButton"
@@ -63,26 +81,10 @@ GridLayout {
         onPressed: strip.capturePressState()
         onClicked: strip.activateTarget("audio")
 
-        MouseArea {
+        WheelStepArea {
             anchors.fill: parent
-            acceptedButtons: Qt.NoButton
             enabled: strip.audio.available && strip.audio.outputAvailable
-
-            property int wheelRemainder: 0
-
-            onEnabledChanged: wheelRemainder = 0
-            onWheel: wheel => {
-                if (wheel.angleDelta.y === 0) {
-                    wheel.accepted = false
-                    return
-                }
-                wheelRemainder += wheel.angleDelta.y
-                const steps = Math.trunc(wheelRemainder / 120)
-                if (steps !== 0) {
-                    wheelRemainder -= steps * 120
-                    strip.audio.stepOutputVolume(steps)
-                }
-            }
+            onStepped: steps => strip.audio.stepOutputVolume(steps)
         }
 
         TapHandler {
@@ -146,13 +148,6 @@ GridLayout {
         color: Kirigami.Theme.highlightColor
     }
 
-    NightLightIcon {
-        id: nightLightIcon
-        objectName: "nightLightIndicator"
-        nightLight: strip.nightLight
-        visible: nightLight.available && (shiftingTemperature || nightLight.inhibited)
-    }
-
     PlasmaComponents.ToolButton {
         id: bluetoothButton
         objectName: "bluetoothButton"
@@ -177,34 +172,13 @@ GridLayout {
                 ? (strip.bluetooth.connectedCount > 0
                     ? "network-bluetooth-activated-symbolic"
                     : "network-bluetooth-symbolic")
-                : "network-bluetooth-offline-symbolic"
+                : "network-bluetooth-inactive-symbolic"
             fallback: "network-bluetooth-symbolic"
             color: (strip.expanded && strip.activeSubView === "bluetooth")
                 || (strip.bluetooth.powered && strip.bluetooth.connectedCount > 0)
                 ? Kirigami.Theme.highlightColor
                 : (strip.bluetooth.powered ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor)
         }
-    }
-
-    StripIcon {
-        id: profileIcon
-        objectName: "powerProfileIcon"
-
-        readonly property bool powerSaver: strip.powerProfile.activeProfile === "power-saver"
-        readonly property string profileLabel: powerSaver ? qsTr("Power Saver") : qsTr("Performance")
-
-        visible: strip.powerProfile.available
-            && (powerSaver || strip.powerProfile.activeProfile === "performance")
-        source: powerSaver ? "battery-profile-powersave-symbolic" : "battery-profile-performance-symbolic"
-        color: Kirigami.Theme.highlightColor
-    }
-
-    StripIcon {
-        id: vaultIndicator
-        objectName: "vaultIndicator"
-        visible: strip.vault.available && strip.vault.hasOpenVaults
-        source: "plasmavault-symbolic"
-        color: Kirigami.Theme.highlightColor
     }
 
     PlasmaComponents.ToolButton {
@@ -250,40 +224,21 @@ GridLayout {
             const parts = [batteryStatus]
             if (dndIndicator.visible)
                 parts.push(qsTr("Do Not Disturb"))
-            if (profileIcon.visible)
-                parts.push(profileIcon.profileLabel)
-            if (vaultIndicator.visible)
-                parts.push(qsTr("open vaults"))
             return parts.join(", ")
         }
-        Accessible.description: !nightLightIcon.visible ? ""
-            : strip.nightLight.inhibited ? qsTr("Night Light inhibited") : qsTr("Night Light active")
+        Accessible.description: strip.nightLight.available && strip.nightLight.inhibited
+            ? qsTr("Night Light inhibited")
+            : ""
         Accessible.checkable: true
         Accessible.checked: strip.expanded && strip.activeSubView === ""
 
         onPressed: strip.capturePressState()
         onClicked: strip.activateTarget("")
 
-        MouseArea {
+        WheelStepArea {
             anchors.fill: parent
-            acceptedButtons: Qt.NoButton
             enabled: strip.brightness.available
-
-            property int wheelRemainder: 0
-
-            onEnabledChanged: wheelRemainder = 0
-            onWheel: wheel => {
-                if (wheel.angleDelta.y === 0) {
-                    wheel.accepted = false
-                    return
-                }
-                wheelRemainder += wheel.angleDelta.y
-                const steps = Math.trunc(wheelRemainder / 120)
-                if (steps !== 0) {
-                    wheelRemainder -= steps * 120
-                    strip.brightness.stepPrimary(steps)
-                }
-            }
+            onStepped: steps => strip.brightness.stepPrimary(steps)
         }
 
         TapHandler {

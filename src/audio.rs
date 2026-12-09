@@ -82,18 +82,34 @@ pub(crate) struct AudioStream {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct EndpointState {
+    pub available: bool,
+    pub name: String,
+    pub description: String,
+    pub volume: i32,
+    pub muted: bool,
+}
+
+impl EndpointState {
+    fn from_device(device: Option<&AudioDevice>) -> Self {
+        match device {
+            Some(d) => Self {
+                available: true,
+                name: d.name.clone(),
+                description: d.description.clone(),
+                volume: d.volume,
+                muted: d.muted,
+            },
+            None => Self::default(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct AudioState {
     pub available: bool,
-    pub output_available: bool,
-    pub output_name: String,
-    pub output_description: String,
-    pub output_volume: i32,
-    pub output_muted: bool,
-    pub mic_available: bool,
-    pub mic_name: String,
-    pub mic_description: String,
-    pub mic_volume: i32,
-    pub mic_muted: bool,
+    pub output: EndpointState,
+    pub mic: EndpointState,
     pub outputs: Vec<AudioDevice>,
     pub inputs: Vec<AudioDevice>,
     pub streams: Vec<AudioStream>,
@@ -191,20 +207,8 @@ fn state_from_snapshot(snapshot: &AudioSnapshot) -> AudioState {
 
     AudioState {
         available: !outputs.is_empty() || !inputs.is_empty() || !streams.is_empty(),
-        output_available: active_output.is_some(),
-        output_name: active_output.map(|d| d.name.clone()).unwrap_or_default(),
-        output_description: active_output
-            .map(|d| d.description.clone())
-            .unwrap_or_default(),
-        output_volume: active_output.map(|d| d.volume).unwrap_or(0),
-        output_muted: active_output.map(|d| d.muted).unwrap_or(false),
-        mic_available: active_input.is_some(),
-        mic_name: active_input.map(|d| d.name.clone()).unwrap_or_default(),
-        mic_description: active_input
-            .map(|d| d.description.clone())
-            .unwrap_or_default(),
-        mic_volume: active_input.map(|d| d.volume).unwrap_or(0),
-        mic_muted: active_input.map(|d| d.muted).unwrap_or(false),
+        output: EndpointState::from_device(active_output),
+        mic: EndpointState::from_device(active_input),
         outputs,
         inputs,
         streams,
@@ -267,16 +271,6 @@ fn build_stream(input: &RawSinkInput, clients: &[RawClient]) -> Option<AudioStre
     })
 }
 
-fn publish(status: &watch::Sender<AudioState>, next: AudioState) {
-    status.send_if_modified(|current| {
-        if *current == next {
-            return false;
-        }
-        *current = next;
-        true
-    });
-}
-
 const VOLUME_STEP_PERCENT: i32 = 5;
 const COALESCE_WINDOW: Duration = Duration::from_millis(16);
 
@@ -300,7 +294,7 @@ pub(crate) async fn run_audio_loop<B, F>(
             backoff = initial_backoff;
             while commands.try_recv().is_ok() {}
             watch_audio(backend, status.clone(), commands).await;
-            publish(&status, AudioState::default());
+            crate::publish_if_changed(&status, AudioState::default());
             if commands.is_closed() {
                 break;
             }
@@ -335,10 +329,10 @@ pub(crate) async fn watch_audio(
                 match event {
                     AudioEvent::Snapshot(snapshot) => {
                         state = state_from_snapshot(&snapshot);
-                        publish(&status, state.clone());
+                        crate::publish_if_changed(&status, state.clone());
                     }
                     AudioEvent::Disconnected => {
-                        publish(&status, AudioState::default());
+                        crate::publish_if_changed(&status, AudioState::default());
                         break;
                     }
                 }
@@ -397,16 +391,15 @@ impl PendingVolumes {
 }
 
 fn stage_device_volume(
-    active_name: &str,
-    active_volume: &mut i32,
+    endpoint: &mut EndpointState,
     devices: &mut [AudioDevice],
     pending: &mut Option<(String, i32)>,
     name: String,
     volume: i32,
 ) -> Option<(String, u32)> {
     let clamped = volume.clamp(0, 100);
-    if active_name == name {
-        *active_volume = clamped;
+    if endpoint.name == name {
+        endpoint.volume = clamped;
     }
     if let Some(dev) = devices.iter_mut().find(|d| d.name == name) {
         dev.volume = clamped;
@@ -431,8 +424,7 @@ async fn handle_command(
     match command {
         AudioCommand::SetSinkVolume { name, volume } => {
             if let Some((old_name, old_pa)) = stage_device_volume(
-                &state.output_name,
-                &mut state.output_volume,
+                &mut state.output,
                 &mut state.outputs,
                 &mut pending.sink,
                 name,
@@ -442,11 +434,10 @@ async fn handle_command(
             }
         }
         AudioCommand::SetOutputVolume(volume) => {
-            if state.output_available {
-                let name = state.output_name.clone();
+            if state.output.available {
+                let name = state.output.name.clone();
                 if let Some((old_name, old_pa)) = stage_device_volume(
-                    &state.output_name,
-                    &mut state.output_volume,
+                    &mut state.output,
                     &mut state.outputs,
                     &mut pending.sink,
                     name,
@@ -457,10 +448,10 @@ async fn handle_command(
             }
         }
         AudioCommand::StepOutputVolume(steps) => {
-            if state.output_available && steps != 0 {
-                let name = state.output_name.clone();
-                let next = (state.output_volume + steps * VOLUME_STEP_PERCENT).clamp(0, 100);
-                state.output_volume = next;
+            if state.output.available && steps != 0 {
+                let name = state.output.name.clone();
+                let next = (state.output.volume + steps * VOLUME_STEP_PERCENT).clamp(0, 100);
+                state.output.volume = next;
                 if let Some(dev) = state.outputs.iter_mut().find(|d| d.name == name) {
                     dev.volume = next;
                 }
@@ -471,22 +462,22 @@ async fn handle_command(
             }
         }
         AudioCommand::ToggleOutputMute => {
-            if state.output_available {
-                let next = !state.output_muted;
-                state.output_muted = next;
+            if state.output.available {
+                let next = !state.output.muted;
+                state.output.muted = next;
                 if let Some(dev) = state
                     .outputs
                     .iter_mut()
-                    .find(|d| d.name == state.output_name)
+                    .find(|d| d.name == state.output.name)
                 {
                     dev.muted = next;
                 }
-                backend.set_sink_mute(&state.output_name, next).await;
+                backend.set_sink_mute(&state.output.name, next).await;
             }
         }
         AudioCommand::SetSinkMute { name, muted } => {
-            if state.output_name == name {
-                state.output_muted = muted;
+            if state.output.name == name {
+                state.output.muted = muted;
             }
             if let Some(dev) = state.outputs.iter_mut().find(|d| d.name == name) {
                 dev.muted = muted;
@@ -499,8 +490,7 @@ async fn handle_command(
         }
         AudioCommand::SetSourceVolume { name, volume } => {
             if let Some((old_name, old_pa)) = stage_device_volume(
-                &state.mic_name,
-                &mut state.mic_volume,
+                &mut state.mic,
                 &mut state.inputs,
                 &mut pending.source,
                 name,
@@ -510,11 +500,10 @@ async fn handle_command(
             }
         }
         AudioCommand::SetMicVolume(volume) => {
-            if state.mic_available {
-                let name = state.mic_name.clone();
+            if state.mic.available {
+                let name = state.mic.name.clone();
                 if let Some((old_name, old_pa)) = stage_device_volume(
-                    &state.mic_name,
-                    &mut state.mic_volume,
+                    &mut state.mic,
                     &mut state.inputs,
                     &mut pending.source,
                     name,
@@ -525,18 +514,18 @@ async fn handle_command(
             }
         }
         AudioCommand::ToggleMicMute => {
-            if state.mic_available {
-                let next = !state.mic_muted;
-                state.mic_muted = next;
-                if let Some(dev) = state.inputs.iter_mut().find(|d| d.name == state.mic_name) {
+            if state.mic.available {
+                let next = !state.mic.muted;
+                state.mic.muted = next;
+                if let Some(dev) = state.inputs.iter_mut().find(|d| d.name == state.mic.name) {
                     dev.muted = next;
                 }
-                backend.set_source_mute(&state.mic_name, next).await;
+                backend.set_source_mute(&state.mic.name, next).await;
             }
         }
         AudioCommand::SetSourceMute { name, muted } => {
-            if state.mic_name == name {
-                state.mic_muted = muted;
+            if state.mic.name == name {
+                state.mic.muted = muted;
             }
             if let Some(dev) = state.inputs.iter_mut().find(|d| d.name == name) {
                 dev.muted = muted;

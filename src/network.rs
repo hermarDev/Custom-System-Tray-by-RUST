@@ -125,7 +125,7 @@ impl NetworkStatus {
     #[cfg(feature = "qt-plugin")]
     pub(crate) fn icon_name(&self) -> &'static str {
         if !self.wifi_enabled || !self.wifi_hardware_enabled {
-            return "network-wireless-offline-symbolic";
+            return "network-wireless-disconnected-symbolic";
         }
         if self.hotspot_active {
             return "network-wireless-hotspot-symbolic";
@@ -255,23 +255,12 @@ pub(crate) enum NetworkCommand {
     },
     DisconnectActive,
     ToggleHotspot,
-    RequestScan,
 }
 
 pub(crate) trait NetworkService {
     async fn snapshot(&mut self) -> Option<NetworkSnapshot>;
     async fn changed(&mut self) -> bool;
     async fn perform(&mut self, command: NetworkCommand);
-}
-
-fn publish(status: &watch::Sender<Option<NetworkStatus>>, next: Option<NetworkStatus>) {
-    status.send_if_modified(|current| {
-        if *current == next {
-            return false;
-        }
-        *current = next;
-        true
-    });
 }
 
 pub(crate) async fn watch_network(
@@ -281,7 +270,7 @@ pub(crate) async fn watch_network(
 ) {
     'watch: loop {
         let next = service.snapshot().await.map(NetworkSnapshot::into_status);
-        publish(&status, next);
+        crate::publish_if_changed(&status, next);
 
         loop {
             tokio::select! {
@@ -301,5 +290,5 @@ pub(crate) async fn watch_network(
             }
         }
     }
-    publish(&status, None);
+    crate::publish_if_changed(&status, None);
 }

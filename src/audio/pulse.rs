@@ -416,74 +416,40 @@ fn run_pulse_thread(
         match cmd {
             PulseWrite::Shutdown => break,
             PulseWrite::SinkVolume { name, volume_pa } => {
-                ml.lock();
-                if context.get_state() == ContextState::Ready {
-                    let channels = cache
-                        .borrow()
-                        .sink_channels
-                        .get(&name)
-                        .copied()
-                        .unwrap_or(2);
-                    let mut vols = ChannelVolumes::default();
-                    vols.set(channels, Volume(volume_pa));
-                    context
-                        .introspect()
-                        .set_sink_volume_by_name(&name, &vols, None);
-                }
-                ml.unlock();
+                with_ready_context(&mut ml, &mut context, |ctx| {
+                    let vols = device_volumes(&cache.borrow().sink_channels, &name, volume_pa);
+                    ctx.introspect().set_sink_volume_by_name(&name, &vols, None);
+                });
             }
             PulseWrite::SinkMute { name, muted } => {
-                ml.lock();
-                if context.get_state() == ContextState::Ready {
-                    context
-                        .introspect()
-                        .set_sink_mute_by_name(&name, muted, None);
-                }
-                ml.unlock();
+                with_ready_context(&mut ml, &mut context, |ctx| {
+                    ctx.introspect().set_sink_mute_by_name(&name, muted, None);
+                });
             }
             PulseWrite::DefaultSink(name) => {
-                ml.lock();
-                if context.get_state() == ContextState::Ready {
-                    context.set_default_sink(&name, |_| {});
-                }
-                ml.unlock();
+                with_ready_context(&mut ml, &mut context, |ctx| {
+                    ctx.set_default_sink(&name, |_| {});
+                });
             }
             PulseWrite::SourceVolume { name, volume_pa } => {
-                ml.lock();
-                if context.get_state() == ContextState::Ready {
-                    let channels = cache
-                        .borrow()
-                        .source_channels
-                        .get(&name)
-                        .copied()
-                        .unwrap_or(2);
-                    let mut vols = ChannelVolumes::default();
-                    vols.set(channels, Volume(volume_pa));
-                    context
-                        .introspect()
+                with_ready_context(&mut ml, &mut context, |ctx| {
+                    let vols = device_volumes(&cache.borrow().source_channels, &name, volume_pa);
+                    ctx.introspect()
                         .set_source_volume_by_name(&name, &vols, None);
-                }
-                ml.unlock();
+                });
             }
             PulseWrite::SourceMute { name, muted } => {
-                ml.lock();
-                if context.get_state() == ContextState::Ready {
-                    context
-                        .introspect()
-                        .set_source_mute_by_name(&name, muted, None);
-                }
-                ml.unlock();
+                with_ready_context(&mut ml, &mut context, |ctx| {
+                    ctx.introspect().set_source_mute_by_name(&name, muted, None);
+                });
             }
             PulseWrite::DefaultSource(name) => {
-                ml.lock();
-                if context.get_state() == ContextState::Ready {
-                    context.set_default_source(&name, |_| {});
-                }
-                ml.unlock();
+                with_ready_context(&mut ml, &mut context, |ctx| {
+                    ctx.set_default_source(&name, |_| {});
+                });
             }
             PulseWrite::SinkInputVolume { index, volume_pa } => {
-                ml.lock();
-                if context.get_state() == ContextState::Ready {
+                with_ready_context(&mut ml, &mut context, |ctx| {
                     let entry = cache
                         .borrow()
                         .sink_inputs
@@ -492,26 +458,21 @@ fn run_pulse_thread(
                     if let Some((true, channels)) = entry {
                         let mut vols = ChannelVolumes::default();
                         vols.set(channels, Volume(volume_pa));
-                        context
-                            .introspect()
-                            .set_sink_input_volume(index, &vols, None);
+                        ctx.introspect().set_sink_input_volume(index, &vols, None);
                     }
-                }
-                ml.unlock();
+                });
             }
             PulseWrite::SinkInputMute { index, muted } => {
-                ml.lock();
-                if context.get_state() == ContextState::Ready {
+                with_ready_context(&mut ml, &mut context, |ctx| {
                     let writable = cache
                         .borrow()
                         .sink_inputs
                         .get(&index)
                         .is_some_and(|(raw, _)| raw.has_volume && raw.volume_writable);
                     if writable {
-                        context.introspect().set_sink_input_mute(index, muted, None);
+                        ctx.introspect().set_sink_input_mute(index, muted, None);
                     }
-                }
-                ml.unlock();
+                });
             }
         }
     }
@@ -522,6 +483,39 @@ fn run_pulse_thread(
     context.disconnect();
     ml.unlock();
     ml.stop();
+}
+
+fn with_ready_context(ml: &mut Mainloop, context: &mut Context, f: impl FnOnce(&mut Context)) {
+    ml.lock();
+    if context.get_state() == ContextState::Ready {
+        f(context);
+    }
+    ml.unlock();
+}
+
+fn device_volumes(
+    channels_map: &HashMap<String, u8>,
+    name: &str,
+    volume_pa: u32,
+) -> ChannelVolumes {
+    let channels = channels_map.get(name).copied().unwrap_or(2);
+    let mut vols = ChannelVolumes::default();
+    vols.set(channels, Volume(volume_pa));
+    vols
+}
+
+fn device_meta(
+    raw_name: Option<&std::borrow::Cow<'_, str>>,
+    raw_desc: Option<&std::borrow::Cow<'_, str>>,
+    volume: &ChannelVolumes,
+) -> Option<(String, String, u8, u32)> {
+    let name = raw_name.as_ref().map(|s| s.to_string())?;
+    let description = raw_desc
+        .as_ref()
+        .map(|s| s.to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| name.clone());
+    Some((name, description, volume.len().max(1), volume.avg().0))
 }
 
 fn request_server_info(
@@ -543,17 +537,11 @@ fn update_sink(
     cache: &Rc<RefCell<PulseCache>>,
     info: &libpulse_binding::context::introspect::SinkInfo<'_>,
 ) {
-    let Some(name) = info.name.as_ref().map(|s| s.to_string()) else {
+    let Some((name, description, channels, volume_pa)) =
+        device_meta(info.name.as_ref(), info.description.as_ref(), &info.volume)
+    else {
         return;
     };
-    let description = info
-        .description
-        .as_ref()
-        .map(|s| s.to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| name.clone());
-    let channels = info.volume.len().max(1);
-    let volume_pa = info.volume.avg().0;
     let mut c = cache.borrow_mut();
     c.sink_channels.insert(name.clone(), channels);
     c.sinks.insert(
@@ -574,17 +562,11 @@ fn update_source(
     cache: &Rc<RefCell<PulseCache>>,
     info: &libpulse_binding::context::introspect::SourceInfo<'_>,
 ) {
-    let Some(name) = info.name.as_ref().map(|s| s.to_string()) else {
+    let Some((name, description, channels, volume_pa)) =
+        device_meta(info.name.as_ref(), info.description.as_ref(), &info.volume)
+    else {
         return;
     };
-    let description = info
-        .description
-        .as_ref()
-        .map(|s| s.to_string())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| name.clone());
-    let channels = info.volume.len().max(1);
-    let volume_pa = info.volume.avg().0;
     let mut c = cache.borrow_mut();
     c.source_channels.insert(name.clone(), channels);
     c.sources.insert(

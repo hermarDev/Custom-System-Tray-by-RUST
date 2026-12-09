@@ -45,14 +45,20 @@ pub(crate) async fn watch_dnd(
     status: &watch::Sender<DndStatus>,
 ) {
     while !commands.is_closed() {
+        let now = SystemTime::now();
         let snapshot = backend.snapshot().await;
         let retry_snapshot = snapshot.is_err();
         let snapshot = snapshot.ok().flatten();
+        let manual_expiry = snapshot
+            .as_ref()
+            .and_then(|(_, snap)| snap.manual_until)
+            .and_then(|until| until.duration_since(now).ok())
+            .filter(|dur| !dur.is_zero());
         let next = snapshot
             .as_ref()
-            .map(|(_, snap)| snap.into_status(SystemTime::now()))
+            .map(|(_, snap)| snap.into_status(now))
             .unwrap_or_default();
-        publish(status, next);
+        crate::publish_if_changed(status, next);
 
         tokio::select! {
             biased;
@@ -73,20 +79,11 @@ pub(crate) async fn watch_dnd(
                     break;
                 }
             },
+            () = tokio::time::sleep(manual_expiry.unwrap_or(Duration::ZERO)), if manual_expiry.is_some() => {},
             () = tokio::time::sleep(Duration::from_secs(2)), if retry_snapshot => {},
         }
     }
-    publish(status, DndStatus::default());
-}
-
-fn publish(status: &watch::Sender<DndStatus>, next: DndStatus) {
-    status.send_if_modified(|current| {
-        if *current == next {
-            return false;
-        }
-        *current = next;
-        true
-    });
+    crate::publish_if_changed(status, DndStatus::default());
 }
 
 pub(crate) fn parse_plasmanotifyrc_until(contents: &str) -> Option<SystemTime> {

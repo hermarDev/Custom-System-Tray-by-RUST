@@ -230,15 +230,13 @@ async fn dispatches_commands_and_clears_state_on_service_loss() {
         .unwrap();
     cmd_tx.send(NetworkCommand::ToggleHotspot).await.unwrap();
     cmd_tx.send(NetworkCommand::DisconnectActive).await.unwrap();
-    cmd_tx.send(NetworkCommand::RequestScan).await.unwrap();
 
     tokio::time::sleep(Duration::from_millis(20)).await;
     let recorded = commands.lock().unwrap().clone();
-    assert_eq!(recorded.len(), 6);
+    assert_eq!(recorded.len(), 5);
     assert_eq!(recorded[0], NetworkCommand::SetWifiEnabled(false));
     assert_eq!(recorded[3], NetworkCommand::ToggleHotspot);
     assert_eq!(recorded[4], NetworkCommand::DisconnectActive);
-    assert_eq!(recorded[5], NetworkCommand::RequestScan);
 
     changed.notify_one();
     tokio::time::sleep(Duration::from_millis(20)).await;

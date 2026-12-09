@@ -460,25 +460,6 @@ impl NetworkService for NetworkManager {
                         .await;
                 }
             }
-            NetworkCommand::RequestScan => {
-                let Some(dev_path) = self.wifi_device_path.as_deref() else {
-                    return;
-                };
-                if let Ok(wireless) = Proxy::new(
-                    &self.connection,
-                    owner.clone(),
-                    dev_path,
-                    WIRELESS_INTERFACE,
-                )
-                .await
-                {
-                    let empty: HashMap<&str, Value<'_>> = HashMap::new();
-                    let _ = self
-                        .owner_changes
-                        .while_owned(&owner, wireless.call::<_, _, ()>("RequestScan", &(empty,)))
-                        .await;
-                }
-            }
         }
     }
 }

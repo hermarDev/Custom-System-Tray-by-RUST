@@ -159,11 +159,11 @@ async fn filters_auto_null_and_monitors_and_hydrates_defaults() {
 
     let state = status_rx.borrow().clone();
     assert!(state.available);
-    assert!(state.output_available);
-    assert_eq!(state.output_name, "alsa_output.speakers");
-    assert_eq!(state.output_description, "Speakers");
-    assert_eq!(state.output_volume, 50);
-    assert!(!state.output_muted);
+    assert!(state.output.available);
+    assert_eq!(state.output.name, "alsa_output.speakers");
+    assert_eq!(state.output.description, "Speakers");
+    assert_eq!(state.output.volume, 50);
+    assert!(!state.output.muted);
     assert_eq!(state.outputs.len(), 2);
     assert!(state.outputs.iter().all(|s| s.name != "auto_null"));
     assert_eq!(state.outputs[0].volume, 50);
@@ -171,11 +171,11 @@ async fn filters_auto_null_and_monitors_and_hydrates_defaults() {
     assert_eq!(state.outputs[1].volume, 100);
     assert!(!state.outputs[1].is_default);
 
-    assert!(state.mic_available);
-    assert_eq!(state.mic_name, "alsa_input.mic");
-    assert_eq!(state.mic_description, "Built-in Mic");
-    assert_eq!(state.mic_volume, 27);
-    assert!(!state.mic_muted);
+    assert!(state.mic.available);
+    assert_eq!(state.mic.name, "alsa_input.mic");
+    assert_eq!(state.mic.description, "Built-in Mic");
+    assert_eq!(state.mic.volume, 27);
+    assert!(!state.mic.muted);
     assert_eq!(state.inputs.len(), 1);
     assert!(state.inputs[0].is_default);
 
@@ -377,7 +377,7 @@ async fn clears_stale_state_and_reconnects_with_bounded_backoff() {
 
     status_rx.changed().await.unwrap();
     assert!(status_rx.borrow().available);
-    assert_eq!(status_rx.borrow().output_name, "s1");
+    assert_eq!(status_rx.borrow().output.name, "s1");
 
     // Simulate pipewire-pulse disconnect
     e1.send(AudioEvent::Disconnected).unwrap();
@@ -403,8 +403,8 @@ async fn clears_stale_state_and_reconnects_with_bounded_backoff() {
     status_rx.changed().await.unwrap();
     let rehydrated = status_rx.borrow().clone();
     assert!(rehydrated.available);
-    assert_eq!(rehydrated.output_name, "s2");
-    assert!(!rehydrated.output_muted);
+    assert_eq!(rehydrated.output.name, "s2");
+    assert!(!rehydrated.output.muted);
     assert_eq!(*attempt.lock().unwrap(), 3);
 
     drop(cmd_tx);

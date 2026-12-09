@@ -41,10 +41,6 @@ TestCase {
         id: network
     }
 
-    AirplaneModeController {
-        id: airplaneMode
-    }
-
     PowerActionController {
         id: powerAction
     }
@@ -161,14 +157,9 @@ TestCase {
         compare(typeof network.connectWithPassphrase, "function")
         compare(typeof network.disconnectActive, "function")
         compare(typeof network.toggleHotspot, "function")
-        compare(typeof network.requestScan, "function")
-    }
-
-    function test_airplaneModeControllerIsRegistered() {
-        compare(typeof airplaneMode.available, "boolean")
-        compare(typeof airplaneMode.active, "boolean")
-        compare(typeof airplaneMode.toggle, "function")
-        compare(typeof airplaneMode.setActive, "function")
+        compare(typeof network.airplaneModeAvailable, "boolean")
+        compare(typeof network.airplaneModeActive, "boolean")
+        compare(typeof network.toggleAirplaneMode, "function")
     }
 
     function test_powerActionControllerIsRegistered() {

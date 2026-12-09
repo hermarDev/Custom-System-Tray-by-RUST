@@ -8,7 +8,7 @@ use std::{
 use tokio::sync::{Notify, mpsc, watch};
 
 use super::{
-    PowerActionBackend, PowerActionCapabilities, PowerActionCommand, PowerActions,
+    Capability, PowerActionBackend, PowerActionCapabilities, PowerActionCommand, PowerActions,
     watch_power_actions,
 };
 
@@ -81,7 +81,7 @@ impl PowerActionBackend for FakePowerActionBackend {
             state.snapshot_errors -= 1;
             return Err(zbus::Error::Failure("transient".into()));
         }
-        Ok(state.snapshot.clone())
+        Ok(state.snapshot)
     }
 
     async fn changed(&mut self) -> bool {
@@ -124,9 +124,9 @@ impl PowerActionBackend for FakePowerActionBackend {
 async fn can_capabilities_map_four_states_to_visibility() {
     let (backend, _calls_rx) = FakePowerActionBackend::new(Some(PowerActionCapabilities {
         screen_saver_available: true,
-        can_suspend: "yes".into(),
-        can_hibernate: "na".into(),
-        can_power_off: "challenge".into(),
+        can_suspend: Capability::Yes,
+        can_hibernate: Capability::Na,
+        can_power_off: Capability::Challenge,
     }));
 
     let (status_tx, mut status_rx) = watch::channel(PowerActions::default());
@@ -151,9 +151,9 @@ async fn can_capabilities_map_four_states_to_visibility() {
 
     backend.set_snapshot(Some(PowerActionCapabilities {
         screen_saver_available: false,
-        can_suspend: "no".into(),
-        can_hibernate: "challenge".into(),
-        can_power_off: "na".into(),
+        can_suspend: Capability::No,
+        can_hibernate: Capability::Challenge,
+        can_power_off: Capability::Na,
     }));
     wait(status_rx.changed()).await.unwrap();
     assert_eq!(
@@ -179,9 +179,9 @@ async fn can_capabilities_map_four_states_to_visibility() {
 async fn dispatches_lock_powerdevil_sleep_hibernate_and_logout_prompt() {
     let (backend, mut calls_rx) = FakePowerActionBackend::new(Some(PowerActionCapabilities {
         screen_saver_available: true,
-        can_suspend: "yes".into(),
-        can_hibernate: "challenge".into(),
-        can_power_off: "yes".into(),
+        can_suspend: Capability::Yes,
+        can_hibernate: Capability::Challenge,
+        can_power_off: Capability::Yes,
     }));
 
     let (status_tx, mut status_rx) = watch::channel(PowerActions::default());
@@ -222,9 +222,9 @@ async fn dispatches_lock_powerdevil_sleep_hibernate_and_logout_prompt() {
 async fn sleep_and_hibernate_fall_back_to_login1_when_powerdevil_fails() {
     let (backend, mut calls_rx) = FakePowerActionBackend::new(Some(PowerActionCapabilities {
         screen_saver_available: false,
-        can_suspend: "yes".into(),
-        can_hibernate: "yes".into(),
-        can_power_off: "no".into(),
+        can_suspend: Capability::Yes,
+        can_hibernate: Capability::Yes,
+        can_power_off: Capability::No,
     }));
     {
         let mut state = backend.state.lock().unwrap();
@@ -270,9 +270,9 @@ async fn sleep_and_hibernate_fall_back_to_login1_when_powerdevil_fails() {
 async fn recovers_from_failed_snapshot_without_waiting_for_signal() {
     let (backend, _calls_rx) = FakePowerActionBackend::new(Some(PowerActionCapabilities {
         screen_saver_available: true,
-        can_suspend: "yes".into(),
-        can_hibernate: "no".into(),
-        can_power_off: "yes".into(),
+        can_suspend: Capability::Yes,
+        can_hibernate: Capability::No,
+        can_power_off: Capability::Yes,
     }));
     backend.state.lock().unwrap().snapshot_errors = 1;
 
@@ -304,9 +304,9 @@ async fn recovers_from_failed_snapshot_without_waiting_for_signal() {
 async fn hides_on_service_loss_ignores_offline_commands_and_rehydrates() {
     let (backend, mut calls_rx) = FakePowerActionBackend::new(Some(PowerActionCapabilities {
         screen_saver_available: true,
-        can_suspend: "yes".into(),
-        can_hibernate: "no".into(),
-        can_power_off: "challenge".into(),
+        can_suspend: Capability::Yes,
+        can_hibernate: Capability::No,
+        can_power_off: Capability::Challenge,
     }));
 
     let (status_tx, mut status_rx) = watch::channel(PowerActions::default());
@@ -336,9 +336,9 @@ async fn hides_on_service_loss_ignores_offline_commands_and_rehydrates() {
 
     backend.set_snapshot(Some(PowerActionCapabilities {
         screen_saver_available: false,
-        can_suspend: "no".into(),
-        can_hibernate: "yes".into(),
-        can_power_off: "yes".into(),
+        can_suspend: Capability::No,
+        can_hibernate: Capability::Yes,
+        can_power_off: Capability::Yes,
     }));
     wait(status_rx.changed()).await.unwrap();
     assert_eq!(

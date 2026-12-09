@@ -7,8 +7,9 @@ use std::{
 
 use futures_util::StreamExt;
 use zbus::{
-    Connection, MessageStream, connection,
+    Connection, MatchRule, MessageStream, connection,
     fdo::{DBusProxy, PropertiesProxy},
+    message::Type as MessageType,
     names::OwnedUniqueName,
     proxy::CacheProperties,
 };
@@ -25,6 +26,7 @@ pub(crate) struct PlasmaNotifications {
     connection: Connection,
     owner_changes: ServiceOwner,
     property_changes: MessageStream,
+    config_changes: MessageStream,
 }
 
 impl PlasmaNotifications {
@@ -37,11 +39,20 @@ impl PlasmaNotifications {
         // Subscribe before the first snapshot to catch service and property changes during startup.
         let owner_changes = ServiceOwner::watch(&connection, SERVICE).await?;
         let property_changes = watch_properties(&connection, SERVICE, PATH, INTERFACE).await?;
+        let config_rule = MatchRule::builder()
+            .msg_type(MessageType::Signal)
+            .interface("org.kde.kconfig.notify")?
+            .member("ConfigChanged")?
+            .path("/plasmanotifyrc")?
+            .build();
+        let config_changes =
+            MessageStream::for_match_rule(config_rule, &connection, Some(16)).await?;
 
         Ok(Self {
             connection,
             owner_changes,
             property_changes,
+            config_changes,
         })
     }
 
@@ -110,6 +121,7 @@ impl DndAdapter for PlasmaNotifications {
         tokio::select! {
             changed = self.owner_changes.changed() => changed,
             change = self.property_changes.next() => matches!(change, Some(Ok(_))),
+            change = self.config_changes.next() => matches!(change, Some(Ok(_))),
         }
     }
 

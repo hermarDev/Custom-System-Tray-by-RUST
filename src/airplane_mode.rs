@@ -17,7 +17,6 @@ pub(crate) struct AirplaneModeState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AirplaneModeCommand {
     Toggle,
-    SetActive(bool),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -69,13 +68,7 @@ pub(crate) async fn watch_airplane_mode(
         }
         was_active = state.active;
 
-        status.send_if_modified(|current| {
-            if *current == state {
-                return false;
-            }
-            *current = state;
-            true
-        });
+        crate::publish_if_changed(&status, state);
 
         tokio::select! {
             changed = network.changed() => {
@@ -97,7 +90,6 @@ pub(crate) async fn watch_airplane_mode(
                 }
                 let target = match command {
                     AirplaneModeCommand::Toggle => !state.active,
-                    AirplaneModeCommand::SetActive(active) => active,
                 };
                 if target == state.active {
                     continue;

@@ -213,16 +213,16 @@ impl ffi::AudioController {
     fn apply(mut self: Pin<&mut Self>, state: AudioState) {
         let mut data = self.as_mut().rust_mut();
         data.available = state.available;
-        data.output_available = state.output_available;
-        data.output_name = QString::from(state.output_name);
-        data.output_description = QString::from(state.output_description);
-        data.output_volume = state.output_volume;
-        data.output_muted = state.output_muted;
-        data.mic_available = state.mic_available;
-        data.mic_name = QString::from(state.mic_name);
-        data.mic_description = QString::from(state.mic_description);
-        data.mic_volume = state.mic_volume;
-        data.mic_muted = state.mic_muted;
+        data.output_available = state.output.available;
+        data.output_name = QString::from(&state.output.name);
+        data.output_description = QString::from(&state.output.description);
+        data.output_volume = state.output.volume;
+        data.output_muted = state.output.muted;
+        data.mic_available = state.mic.available;
+        data.mic_name = QString::from(&state.mic.name);
+        data.mic_description = QString::from(&state.mic.description);
+        data.mic_volume = state.mic.volume;
+        data.mic_muted = state.mic.muted;
         data.outputs = state.outputs.into_iter().map(device_variant).collect();
         data.inputs = state.inputs.into_iter().map(device_variant).collect();
         data.streams = state.streams.into_iter().map(stream_variant).collect();

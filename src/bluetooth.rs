@@ -115,13 +115,7 @@ pub(crate) async fn watch_bluetooth(
     loop {
         let snapshot = service.snapshot().await;
         let state = snapshot.as_ref().and_then(BluetoothState::from_snapshot);
-        status.send_if_modified(|current| {
-            if *current == state {
-                return false;
-            }
-            *current = state;
-            true
-        });
+        crate::publish_if_changed(&status, state);
 
         tokio::select! {
             biased;
