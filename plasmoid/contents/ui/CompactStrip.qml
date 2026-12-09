@@ -5,7 +5,7 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
 
-PlasmaComponents.ToolButton {
+GridLayout {
     id: strip
 
     required property QtObject battery
@@ -15,111 +15,158 @@ PlasmaComponents.ToolButton {
     required property QtObject vault
     property bool vertical: false
     property bool expanded: false
+    property string activeSubView: ""
     property bool expandedOnPress: false
+    property string subViewOnPress: ""
     signal expansionRequested(bool expanded)
+    signal subViewRequested(string subView)
 
-    focusPolicy: Qt.TabFocus
-    padding: 0
-    leftPadding: vertical ? 0 : Kirigami.Units.smallSpacing
-    rightPadding: leftPadding
+    columns: vertical ? 1 : -1
+    columnSpacing: Kirigami.Units.smallSpacing
+    rowSpacing: Kirigami.Units.smallSpacing
     Layout.minimumWidth: vertical ? 0 : implicitWidth
     Layout.minimumHeight: vertical ? implicitHeight : 0
 
-    readonly property string batteryStatus: battery.available
-        ? qsTr("Control Tray, battery %1%").arg(battery.percentage)
-        : qsTr("Control Tray")
-
-    Accessible.name: {
-        const parts = [batteryStatus]
-        if (profileIcon.visible)
-            parts.push(profileIcon.profileLabel)
-        if (vaultIndicator.visible)
-            parts.push(qsTr("open vaults"))
-        return parts.join(", ")
-    }
-    Accessible.description: !nightLightIcon.visible ? ""
-        : nightLight.inhibited ? qsTr("Night Light inhibited") : qsTr("Night Light active")
-    Accessible.checkable: true
-    Accessible.checked: expanded
-
     // Plasma can dismiss an open popup on press, before the button emits clicked.
-    onPressed: expandedOnPress = expanded
-    onClicked: expansionRequested(!expandedOnPress)
+    function capturePressState() {
+        expandedOnPress = expanded
+        subViewOnPress = activeSubView
+    }
 
-    MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.NoButton
-        enabled: strip.brightness.available
+    function activateTarget(target: string) {
+        if (expandedOnPress && subViewOnPress === target) {
+            expansionRequested(false)
+        } else {
+            subViewRequested(target)
+            expansionRequested(true)
+        }
+    }
 
-        property int wheelRemainder: 0
+    PlasmaComponents.ToolButton {
+        id: batteryButton
+        objectName: "batteryButton"
+        visible: strip.battery.available
+        focusPolicy: Qt.TabFocus
+        padding: 0
+        leftPadding: strip.vertical ? 0 : Kirigami.Units.smallSpacing
+        rightPadding: leftPadding
+        Accessible.name: qsTr("Battery %1%").arg(strip.battery.percentage)
+        Accessible.checkable: true
+        Accessible.checked: strip.expanded && strip.activeSubView === "battery"
+        onPressed: strip.capturePressState()
+        onClicked: strip.activateTarget("battery")
 
-        onEnabledChanged: wheelRemainder = 0
-        onWheel: wheel => {
-            if (wheel.angleDelta.y === 0) {
-                wheel.accepted = false
-                return
+        contentItem: GridLayout {
+            columns: strip.vertical ? 1 : -1
+            columnSpacing: Kirigami.Units.smallSpacing
+            rowSpacing: Kirigami.Units.smallSpacing
+
+            StripIcon {
+                objectName: "indicatorIcon"
+                source: strip.battery.iconName
+                fallback: "battery-good-symbolic"
+                color: strip.battery.charging ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
             }
-            wheelRemainder += wheel.angleDelta.y
-            const steps = Math.trunc(wheelRemainder / 120)
-            if (steps !== 0) {
-                wheelRemainder -= steps * 120
-                strip.brightness.stepPrimary(steps)
+
+            PlasmaComponents.Label {
+                objectName: "stripPercentage"
+                visible: strip.battery.available && !strip.vertical
+                text: qsTr("%1%").arg(strip.battery.percentage)
             }
         }
     }
 
-    TapHandler {
-        enabled: strip.nightLight.available
-        acceptedButtons: Qt.MiddleButton
-        onTapped: strip.nightLight.toggleInhibition()
+    NightLightIcon {
+        id: nightLightIcon
+        objectName: "nightLightIndicator"
+        nightLight: strip.nightLight
+        visible: nightLight.available && (shiftingTemperature || nightLight.inhibited)
     }
 
-    contentItem: GridLayout {
-        columns: strip.vertical ? 1 : -1
-        columnSpacing: Kirigami.Units.smallSpacing
-        rowSpacing: Kirigami.Units.smallSpacing
+    StripIcon {
+        id: profileIcon
+        objectName: "powerProfileIcon"
 
-        StripIcon {
-            objectName: "indicatorIcon"
-            source: strip.battery.available ? strip.battery.iconName : "brightness-high-symbolic"
-            fallback: strip.battery.available ? "battery-good-symbolic" : "brightness-high-symbolic"
-            readonly property bool highlighted: strip.battery.available ? strip.battery.charging
-                : strip.brightness.available && strip.brightness.displays.some(display => display.brightness > 0)
-            color: highlighted ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+        readonly property bool powerSaver: strip.powerProfile.activeProfile === "power-saver"
+        readonly property string profileLabel: powerSaver ? qsTr("Power Saver") : qsTr("Performance")
+
+        visible: strip.powerProfile.available
+            && (powerSaver || strip.powerProfile.activeProfile === "performance")
+        source: powerSaver ? "battery-profile-powersave-symbolic" : "battery-profile-performance-symbolic"
+        color: Kirigami.Theme.highlightColor
+    }
+
+    StripIcon {
+        id: vaultIndicator
+        objectName: "vaultIndicator"
+        visible: strip.vault.available && strip.vault.hasOpenVaults
+        source: "plasmavault-symbolic"
+        color: Kirigami.Theme.highlightColor
+    }
+
+    PlasmaComponents.ToolButton {
+        id: controlCenterButton
+        objectName: "controlCenterButton"
+        focusPolicy: Qt.TabFocus
+        padding: 0
+        leftPadding: strip.vertical ? 0 : Kirigami.Units.smallSpacing
+        rightPadding: leftPadding
+
+        readonly property string batteryStatus: strip.battery.available
+            ? qsTr("Control Tray, battery %1%").arg(strip.battery.percentage)
+            : qsTr("Control Tray")
+
+        Accessible.name: {
+            const parts = [batteryStatus]
+            if (profileIcon.visible)
+                parts.push(profileIcon.profileLabel)
+            if (vaultIndicator.visible)
+                parts.push(qsTr("open vaults"))
+            return parts.join(", ")
+        }
+        Accessible.description: !nightLightIcon.visible ? ""
+            : strip.nightLight.inhibited ? qsTr("Night Light inhibited") : qsTr("Night Light active")
+        Accessible.checkable: true
+        Accessible.checked: strip.expanded && strip.activeSubView === ""
+
+        onPressed: strip.capturePressState()
+        onClicked: strip.activateTarget("")
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.NoButton
+            enabled: strip.brightness.available
+
+            property int wheelRemainder: 0
+
+            onEnabledChanged: wheelRemainder = 0
+            onWheel: wheel => {
+                if (wheel.angleDelta.y === 0) {
+                    wheel.accepted = false
+                    return
+                }
+                wheelRemainder += wheel.angleDelta.y
+                const steps = Math.trunc(wheelRemainder / 120)
+                if (steps !== 0) {
+                    wheelRemainder -= steps * 120
+                    strip.brightness.stepPrimary(steps)
+                }
+            }
         }
 
-        PlasmaComponents.Label {
-            objectName: "stripPercentage"
-            visible: strip.battery.available && !strip.vertical
-            text: qsTr("%1%").arg(strip.battery.percentage)
+        TapHandler {
+            enabled: strip.nightLight.available
+            acceptedButtons: Qt.MiddleButton
+            onTapped: strip.nightLight.toggleInhibition()
         }
 
-        NightLightIcon {
-            id: nightLightIcon
-            objectName: "nightLightIndicator"
-            nightLight: strip.nightLight
-            visible: nightLight.available && (shiftingTemperature || nightLight.inhibited)
-        }
-
-        StripIcon {
-            id: profileIcon
-            objectName: "powerProfileIcon"
-
-            readonly property bool powerSaver: strip.powerProfile.activeProfile === "power-saver"
-            readonly property string profileLabel: powerSaver ? qsTr("Power Saver") : qsTr("Performance")
-
-            visible: strip.powerProfile.available
-                && (powerSaver || strip.powerProfile.activeProfile === "performance")
-            source: powerSaver ? "battery-profile-powersave-symbolic" : "battery-profile-performance-symbolic"
-            color: Kirigami.Theme.highlightColor
-        }
-
-        StripIcon {
-            id: vaultIndicator
-            objectName: "vaultIndicator"
-            visible: strip.vault.available && strip.vault.hasOpenVaults
-            source: "plasmavault-symbolic"
-            color: Kirigami.Theme.highlightColor
+        contentItem: StripIcon {
+            objectName: "controlCenterIcon"
+            source: "configure-symbolic"
+            fallback: "preferences-system-symbolic"
+            color: strip.expanded && strip.activeSubView === ""
+                ? Kirigami.Theme.highlightColor
+                : Kirigami.Theme.textColor
         }
     }
 }

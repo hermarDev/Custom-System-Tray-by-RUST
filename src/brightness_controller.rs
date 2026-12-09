@@ -101,6 +101,7 @@ fn display_variant(display: Display) -> QVariant {
         "label".into(),
         QVariant::from(&QString::from(display.label)),
     );
+    properties.insert("isInternal".into(), QVariant::from(&display.is_internal));
     properties.insert("brightness".into(), QVariant::from(&display.brightness));
     properties.insert("maximum".into(), QVariant::from(&display.maximum));
     QVariant::from(&properties)
