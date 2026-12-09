@@ -22,10 +22,15 @@ PlasmoidItem {
         id: nightLightController
     }
 
+    PowerProfileController {
+        id: powerProfileController
+    }
+
     compactRepresentation: CompactStrip {
         battery: batteryController
         brightness: brightnessController
         nightLight: nightLightController
+        powerProfile: powerProfileController
         vertical: tray.Plasmoid.formFactor === PlasmaCore.Types.Vertical
         expanded: tray.expanded
         onExpansionRequested: value => tray.expanded = value
@@ -35,5 +40,6 @@ PlasmoidItem {
         battery: batteryController
         brightness: brightnessController
         nightLight: nightLightController
+        powerProfile: powerProfileController
     }
 }

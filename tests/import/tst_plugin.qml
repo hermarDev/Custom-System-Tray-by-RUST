@@ -17,6 +17,11 @@ TestCase {
         id: nightLight
     }
 
+    PowerProfileController {
+        id: powerProfile
+    }
+    }
+
     function test_batteryControllerIsRegistered() {
         compare(typeof battery.available, "boolean")
         compare(typeof battery.percentage, "number")
@@ -42,5 +47,16 @@ TestCase {
         compare(typeof nightLight.targetTemperature, "number")
         compare(typeof nightLight.inhibitionHeld, "boolean")
         compare(typeof nightLight.toggleInhibition, "function")
+    }
+
+    function test_powerProfileControllerIsRegistered() {
+        compare(typeof powerProfile.available, "boolean")
+        compare(typeof powerProfile.activeProfile, "string")
+        compare(typeof powerProfile.availableProfiles.length, "number")
+        compare(typeof powerProfile.availableProfiles.includes, "function")
+        compare(typeof powerProfile.performanceDegraded, "string")
+        compare(typeof powerProfile.hasHolds, "boolean")
+        compare(typeof powerProfile.requestProfile, "function")
+    }
     }
 }

@@ -11,6 +11,7 @@ PlasmaComponents.ToolButton {
     required property QtObject battery
     required property QtObject brightness
     required property QtObject nightLight
+    required property QtObject powerProfile
     property bool vertical: false
     property bool expanded: false
     property bool expandedOnPress: false
@@ -23,8 +24,13 @@ PlasmaComponents.ToolButton {
     Layout.minimumWidth: vertical ? 0 : implicitWidth
     Layout.minimumHeight: vertical ? implicitHeight : 0
 
-    Accessible.name: battery.available ? qsTr("Control Tray, battery %1%").arg(battery.percentage)
-                                       : qsTr("Control Tray")
+    readonly property string batteryStatus: battery.available
+        ? qsTr("Control Tray, battery %1%").arg(battery.percentage)
+        : qsTr("Control Tray")
+
+    Accessible.name: profileIcon.visible
+        ? qsTr("%1, %2").arg(batteryStatus).arg(profileIcon.profileLabel)
+        : batteryStatus
     Accessible.description: !nightLightIcon.visible ? ""
         : nightLight.inhibited ? qsTr("Night Light inhibited") : qsTr("Night Light active")
     Accessible.checkable: true
@@ -63,7 +69,7 @@ PlasmaComponents.ToolButton {
     }
 
     contentItem: GridLayout {
-        columns: strip.vertical ? 1 : 3
+        columns: strip.vertical ? 1 : 4
         columnSpacing: Kirigami.Units.smallSpacing
         rowSpacing: Kirigami.Units.smallSpacing
 
@@ -91,6 +97,25 @@ PlasmaComponents.ToolButton {
             objectName: "nightLightIndicator"
             nightLight: strip.nightLight
             visible: nightLight.available && (shiftingTemperature || nightLight.inhibited)
+        }
+
+        Kirigami.Icon {
+            id: profileIcon
+            objectName: "powerProfileIcon"
+
+            readonly property bool powerSaver: strip.powerProfile.activeProfile === "power-saver"
+            readonly property string profileLabel: powerSaver ? qsTr("Power Saver") : qsTr("Performance")
+
+            visible: strip.powerProfile.available
+                && (powerSaver || strip.powerProfile.activeProfile === "performance")
+            Layout.alignment: Qt.AlignCenter
+            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+            Layout.preferredHeight: Layout.preferredWidth
+            Layout.maximumWidth: Layout.preferredWidth
+            Layout.maximumHeight: Layout.preferredHeight
+            source: powerSaver ? "battery-profile-powersave-symbolic" : "battery-profile-performance-symbolic"
+            isMask: true
+            color: Kirigami.Theme.highlightColor
         }
     }
 }

@@ -7,7 +7,8 @@ fn main() {
     )
     .file("src/battery_controller.rs")
     .file("src/brightness_controller.rs")
-    .file("src/night_light_controller.rs");
+    .file("src/night_light_controller.rs")
+    .file("src/power_profile_controller.rs");
 
     // SAFETY: Only rename moc's two C functions. Their signatures stay unchanged.
     unsafe {

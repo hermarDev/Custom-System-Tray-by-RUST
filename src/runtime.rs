@@ -9,6 +9,7 @@ use crate::{
     battery::{Battery, upower::UPower, watch_battery},
     brightness::{Command, Display, powerdevil::PowerDevil, watch_brightness},
     night_light::{NightLight, kwin::KWinNightLight, watch_night_light},
+    power_profile::{PowerProfile, Profile, ppd::PowerProfilesDaemon, watch_power_profiles},
 };
 
 pub(crate) struct Background {
@@ -16,6 +17,8 @@ pub(crate) struct Background {
     pub battery: watch::Receiver<Option<Battery>>,
     pub brightness: watch::Receiver<Vec<Display>>,
     pub brightness_commands: mpsc::Sender<Command>,
+    pub power_profile: watch::Receiver<Option<PowerProfile>>,
+    pub profile_requests: watch::Sender<Option<Profile>>,
 }
 
 pub(crate) fn background() -> Option<&'static Background> {
@@ -48,11 +51,27 @@ pub(crate) fn background() -> Option<&'static Background> {
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
             });
+
+            let (profile_status, power_profile) = watch::channel(None);
+            let (profile_requests, mut profile_commands) = watch::channel(None);
+            runtime.spawn(async move {
+                loop {
+                    if let Ok(service) = PowerProfilesDaemon::connect().await {
+                        // A request from a disconnected daemon should not carry over.
+                        profile_commands.mark_unchanged();
+                        watch_power_profiles(service, profile_status.clone(), &mut profile_commands)
+                            .await;
+                    }
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            });
             Some(Background {
                 runtime,
                 battery,
                 brightness,
                 brightness_commands,
+                power_profile,
+                profile_requests,
             })
         })
         .as_ref()
