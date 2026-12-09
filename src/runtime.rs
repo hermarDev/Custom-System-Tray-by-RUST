@@ -5,8 +5,11 @@ use tokio::{
     sync::{mpsc, watch},
 };
 
-use crate::battery::{Battery, upower::UPower, watch_battery};
-use crate::brightness::{Command, Display, powerdevil::PowerDevil, watch_brightness};
+use crate::{
+    battery::{Battery, upower::UPower, watch_battery},
+    brightness::{Command, Display, powerdevil::PowerDevil, watch_brightness},
+    night_light::{NightLight, kwin::KWinNightLight, watch_night_light},
+};
 
 pub(crate) struct Background {
     pub runtime: Runtime,
@@ -53,4 +56,18 @@ pub(crate) fn background() -> Option<&'static Background> {
             })
         })
         .as_ref()
+}
+
+pub(crate) async fn watch_kwin(
+    mut commands: mpsc::Receiver<()>,
+    status: watch::Sender<NightLight>,
+) {
+    while !commands.is_closed() {
+        if let Ok(kwin) = KWinNightLight::connect().await {
+            watch_night_light(kwin, &mut commands, &status).await;
+        }
+        if !commands.is_closed() {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    }
 }

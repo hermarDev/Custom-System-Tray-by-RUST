@@ -10,6 +10,7 @@ PlasmaComponents.ToolButton {
 
     required property QtObject battery
     required property QtObject brightness
+    required property QtObject nightLight
     property bool vertical: false
     property bool expanded: false
     property bool expandedOnPress: false
@@ -24,6 +25,8 @@ PlasmaComponents.ToolButton {
 
     Accessible.name: battery.available ? qsTr("Control Tray, battery %1%").arg(battery.percentage)
                                        : qsTr("Control Tray")
+    Accessible.description: !nightLightIcon.visible ? ""
+        : nightLight.inhibited ? qsTr("Night Light inhibited") : qsTr("Night Light active")
     Accessible.checkable: true
     Accessible.checked: expanded
 
@@ -53,8 +56,16 @@ PlasmaComponents.ToolButton {
         }
     }
 
-    contentItem: RowLayout {
-        spacing: Kirigami.Units.smallSpacing
+    TapHandler {
+        enabled: strip.nightLight.available
+        acceptedButtons: Qt.MiddleButton
+        onTapped: strip.nightLight.toggleInhibition()
+    }
+
+    contentItem: GridLayout {
+        columns: strip.vertical ? 1 : 3
+        columnSpacing: Kirigami.Units.smallSpacing
+        rowSpacing: Kirigami.Units.smallSpacing
 
         Kirigami.Icon {
             objectName: "indicatorIcon"
@@ -73,6 +84,13 @@ PlasmaComponents.ToolButton {
             objectName: "stripPercentage"
             visible: strip.battery.available && !strip.vertical
             text: qsTr("%1%").arg(strip.battery.percentage)
+        }
+
+        NightLightIcon {
+            id: nightLightIcon
+            objectName: "nightLightIndicator"
+            nightLight: strip.nightLight
+            visible: nightLight.available && (shiftingTemperature || nightLight.inhibited)
         }
     }
 }

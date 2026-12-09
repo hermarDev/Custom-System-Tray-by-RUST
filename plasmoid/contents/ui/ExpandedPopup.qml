@@ -10,6 +10,7 @@ Item {
 
     required property QtObject battery
     required property QtObject brightness
+    required property QtObject nightLight
 
     implicitWidth: Math.max(content.implicitWidth + 2 * Kirigami.Units.largeSpacing,
                             12 * Kirigami.Units.gridUnit)
@@ -167,9 +168,50 @@ Item {
             }
         }
 
+        RowLayout {
+            objectName: "nightLightRow"
+            visible: popup.nightLight.available
+            spacing: Kirigami.Units.smallSpacing
+
+            NightLightIcon {
+                id: nightLightIcon
+                objectName: "nightLightPopupIcon"
+                nightLight: popup.nightLight
+            }
+
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 0
+
+                Kirigami.Heading {
+                    level: 3
+                    text: qsTr("Night Light")
+                }
+
+                PlasmaComponents.Label {
+                    objectName: "nightLightStatus"
+                    text: {
+                        if (popup.nightLight.inhibited)
+                            return qsTr("Inhibited")
+                        if (nightLightIcon.shiftingTemperature)
+                            return qsTr("%1 K").arg(popup.nightLight.currentTemperature)
+                        return popup.nightLight.enabled ? qsTr("Idle") : qsTr("Off")
+                    }
+                }
+            }
+
+            PlasmaComponents.Button {
+                objectName: "nightLightToggle"
+                text: popup.nightLight.inhibitionHeld ? qsTr("Resume") : qsTr("Pause")
+                Accessible.name: popup.nightLight.inhibitionHeld ? qsTr("Resume Night Light")
+                                                                : qsTr("Pause Night Light")
+                onClicked: popup.nightLight.toggleInhibition()
+            }
+        }
+
         PlasmaComponents.Label {
             objectName: "emptyState"
-            visible: !popup.battery.available && !popup.brightness.available
+            visible: !popup.battery.available && !popup.brightness.available && !popup.nightLight.available
             text: qsTr("No controls available")
         }
     }

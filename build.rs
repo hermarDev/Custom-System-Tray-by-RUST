@@ -6,7 +6,8 @@ fn main() {
         QmlModule::new("dev.hermar.customtray").plugin_type(PluginType::Dynamic),
     )
     .file("src/battery_controller.rs")
-    .file("src/brightness_controller.rs");
+    .file("src/brightness_controller.rs")
+    .file("src/night_light_controller.rs");
 
     // SAFETY: Only rename moc's two C functions. Their signatures stay unchanged.
     unsafe {
