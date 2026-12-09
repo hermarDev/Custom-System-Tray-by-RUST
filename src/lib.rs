@@ -15,6 +15,10 @@ mod brightness;
 #[cfg(feature = "qt-plugin")]
 mod brightness_controller;
 #[cfg(any(feature = "qt-plugin", test))]
+mod dnd;
+#[cfg(feature = "qt-plugin")]
+mod dnd_controller;
+#[cfg(any(feature = "qt-plugin", test))]
 mod network;
 #[cfg(feature = "qt-plugin")]
 mod network_controller;

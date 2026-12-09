@@ -21,6 +21,10 @@ TestCase {
         id: brightness
     }
 
+    DndController {
+        id: dnd
+    }
+
     NightLightController {
         id: nightLight
     }
@@ -93,6 +97,13 @@ TestCase {
         compare(typeof brightness.displays.length, "number")
         compare(typeof brightness.setBrightness, "function")
         compare(typeof brightness.stepPrimary, "function")
+    }
+
+    function test_dndControllerIsRegistered() {
+        compare(typeof dnd.available, "boolean")
+        compare(typeof dnd.inhibited, "boolean")
+        compare(typeof dnd.manual, "boolean")
+        compare(typeof dnd.toggle, "function")
     }
 
     function test_nightLightControllerIsRegistered() {

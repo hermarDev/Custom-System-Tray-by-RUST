@@ -11,6 +11,7 @@ use crate::{
     battery::{Battery, upower::UPower, watch_battery},
     bluetooth::{BluetoothCommand, BluetoothState, bluez::BlueZ, watch_bluetooth},
     brightness::{Command, Display, powerdevil::PowerDevil, watch_brightness},
+    dnd::{DndStatus, notifications::PlasmaNotifications, watch_dnd},
     network::{NetworkCommand, NetworkStatus, networkmanager::NetworkManager, watch_network},
     night_light::{NightLight, kwin::KWinNightLight, watch_night_light},
     power_profile::{PowerProfile, Profile, ppd::PowerProfilesDaemon, watch_power_profiles},
@@ -26,6 +27,8 @@ pub(crate) struct Background {
     pub bluetooth_commands: mpsc::Sender<BluetoothCommand>,
     pub brightness: watch::Receiver<Vec<Display>>,
     pub brightness_commands: mpsc::Sender<Command>,
+    pub dnd: watch::Receiver<DndStatus>,
+    pub dnd_commands: mpsc::Sender<()>,
     pub network: watch::Receiver<Option<NetworkStatus>>,
     pub network_commands: mpsc::Sender<NetworkCommand>,
     pub power_profile: watch::Receiver<Option<PowerProfile>>,
@@ -131,6 +134,24 @@ pub(crate) fn background() -> Option<&'static Background> {
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
             });
+
+            let (dnd_status, dnd) = watch::channel(DndStatus::default());
+            let (dnd_commands, mut dnd_cmds) = mpsc::channel(16);
+            runtime.spawn(async move {
+                while !dnd_cmds.is_closed() {
+                    match PlasmaNotifications::connect().await {
+                        Ok(service) => {
+                            while dnd_cmds.try_recv().is_ok() {}
+                            watch_dnd(service, &mut dnd_cmds, &dnd_status).await;
+                            if !dnd_cmds.is_closed() {
+                                tokio::time::sleep(Duration::from_millis(200)).await;
+                            }
+                        }
+                        Err(_) => tokio::time::sleep(Duration::from_secs(2)).await,
+                    }
+                }
+            });
+
             Some(Background {
                 runtime,
                 audio,
@@ -140,6 +161,8 @@ pub(crate) fn background() -> Option<&'static Background> {
                 bluetooth_commands,
                 brightness,
                 brightness_commands,
+                dnd,
+                dnd_commands,
                 network,
                 network_commands,
                 power_profile,
