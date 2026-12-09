@@ -12,6 +12,7 @@ type Snapshot = Option<(u32, Properties)>;
 
 struct FakeKWin {
     snapshot: Snapshot,
+    fail_first_snapshot: bool,
     changes: mpsc::Receiver<Snapshot>,
     releases: mpsc::UnboundedSender<(u32, u32)>,
 }
@@ -19,8 +20,11 @@ struct FakeKWin {
 impl NightLightAdapter for FakeKWin {
     type Owner = u32;
 
-    async fn snapshot(&mut self) -> Snapshot {
-        self.snapshot.clone()
+    async fn snapshot(&mut self) -> zbus::Result<Snapshot> {
+        if std::mem::take(&mut self.fail_first_snapshot) {
+            return Err(zbus::fdo::Error::Failed("Temporary property read failure".into()).into());
+        }
+        Ok(self.snapshot.clone())
     }
 
     async fn changed(&mut self) -> bool {
@@ -40,7 +44,7 @@ impl NightLightAdapter for FakeKWin {
     }
 
     async fn uninhibit(&mut self, owner: &u32, cookie: u32) -> bool {
-        self.releases.send((*owner, cookie)).unwrap();
+        let _ = self.releases.send((*owner, cookie));
         if let Some((active_owner, properties)) = &mut self.snapshot
             && active_owner == owner
         {
@@ -60,6 +64,10 @@ struct Session {
 
 impl Session {
     fn start(snapshot: Snapshot) -> Self {
+        Self::start_with_snapshot(snapshot, false)
+    }
+
+    fn start_with_snapshot(snapshot: Snapshot, fail_first_snapshot: bool) -> Self {
         let (changes, updates) = mpsc::channel(1);
         let (commands, mut requests) = mpsc::channel(1);
         let (publish, status) = watch::channel(NightLight::default());
@@ -68,6 +76,7 @@ impl Session {
             watch_night_light(
                 FakeKWin {
                     snapshot,
+                    fail_first_snapshot,
                     changes: updates,
                     releases: report_release,
                 },
@@ -86,7 +95,7 @@ impl Session {
     }
 
     async fn next(&mut self) -> NightLight {
-        timeout(Duration::from_secs(2), self.status.changed())
+        timeout(Duration::from_secs(4), self.status.changed())
             .await
             .expect("Night Light status did not update")
             .unwrap();
@@ -185,4 +194,12 @@ async fn hides_without_kwin_and_rehydrates_with_the_replacement_owner() {
     assert!(!replacement.inhibition_held);
     session.commands.send(()).await.unwrap();
     assert!(session.next().await.inhibition_held);
+}
+
+#[tokio::test]
+async fn recovers_from_a_failed_snapshot_without_waiting_for_a_kwin_signal() {
+    let mut session = Session::start_with_snapshot(Some((1, settings(true, true, 4100))), true);
+    let recovered = session.next().await;
+    assert!(recovered.available);
+    assert_eq!(recovered.current_temperature, 4100);
 }

@@ -5,8 +5,6 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
 Kirigami.Icon {
-    id: icon
-
     required property QtObject nightLight
     // KWin reports running even when the daytime color temperature is neutral.
     readonly property bool shiftingTemperature: nightLight.running && !nightLight.inhibited

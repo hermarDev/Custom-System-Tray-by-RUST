@@ -1,7 +1,7 @@
 #[cfg(feature = "qt-plugin")]
 pub(crate) mod kwin;
 
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 use tokio::sync::{mpsc, watch};
 use zbus::zvariant::OwnedValue;
@@ -38,7 +38,7 @@ impl NightLight {
 pub(crate) trait NightLightAdapter {
     type Owner: Eq;
 
-    async fn snapshot(&mut self) -> Option<(Self::Owner, Properties)>;
+    async fn snapshot(&mut self) -> zbus::Result<Option<(Self::Owner, Properties)>>;
     async fn changed(&mut self) -> bool;
     async fn inhibit(&mut self, owner: &Self::Owner) -> Option<u32>;
     async fn uninhibit(&mut self, owner: &Self::Owner, cookie: u32) -> bool;
@@ -52,6 +52,8 @@ pub(crate) async fn watch_night_light(
     let mut held: Option<(_, u32)> = None;
     while !commands.is_closed() {
         let snapshot = kwin.snapshot().await;
+        let retry_snapshot = snapshot.is_err();
+        let snapshot = snapshot.ok().flatten();
         if let (Some((owner, _)), Some((holder, cookie))) = (&snapshot, &held)
             && owner != holder
         {
@@ -87,6 +89,7 @@ pub(crate) async fn watch_night_light(
                 }
             },
             changed = kwin.changed() => if !changed { break; },
+            () = tokio::time::sleep(Duration::from_secs(2)), if retry_snapshot => {},
         }
     }
     publish(status, NightLight::default());

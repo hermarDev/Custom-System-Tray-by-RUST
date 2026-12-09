@@ -60,22 +60,22 @@ impl KWinNightLight {
 impl NightLightAdapter for KWinNightLight {
     type Owner = OwnedUniqueName;
 
-    async fn snapshot(&mut self) -> Option<(Self::Owner, Properties)> {
-        let bus = DBusProxy::new(&self.connection).await.ok()?;
-        let owner = bus.get_name_owner(SERVICE.try_into().ok()?).await.ok()?;
+    async fn snapshot(&mut self) -> zbus::Result<Option<(Self::Owner, Properties)>> {
+        let bus = DBusProxy::new(&self.connection).await?;
+        let owner = match bus.get_name_owner(SERVICE.try_into()?).await {
+            Ok(owner) => owner,
+            Err(zbus::fdo::Error::NameHasNoOwner(_)) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
         let properties = PropertiesProxy::builder(&self.connection)
-            .destination(owner.clone())
-            .ok()?
-            .path(PATH)
-            .ok()?
+            .destination(owner.clone())?
+            .path(PATH)?
             .cache_properties(CacheProperties::No)
             .build()
-            .await
-            .ok()?
-            .get_all(SERVICE.try_into().ok()?)
-            .await
-            .ok()?;
-        Some((owner, properties))
+            .await?
+            .get_all(SERVICE.try_into()?)
+            .await?;
+        Ok(Some((owner, properties)))
     }
 
     async fn changed(&mut self) -> bool {
