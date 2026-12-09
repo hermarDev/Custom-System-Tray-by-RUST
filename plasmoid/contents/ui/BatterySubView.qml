@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
+import "TrayUtils.js" as TrayUtils
 
 ColumnLayout {
     id: root
@@ -15,13 +16,6 @@ ColumnLayout {
 
     objectName: "batterySubView"
     spacing: Kirigami.Units.smallSpacing
-
-    function durationText(seconds: int): string {
-        const minutes = Math.ceil(seconds / 60)
-        const hours = Math.floor(minutes / 60)
-        return hours > 0 ? qsTr("%1 h %2 min").arg(hours).arg(minutes % 60)
-                         : qsTr("%1 min").arg(minutes)
-    }
 
     RowLayout {
         Layout.fillWidth: true
@@ -74,13 +68,13 @@ ColumnLayout {
         PlasmaComponents.Label {
             objectName: "timeToEmpty"
             visible: root.battery.timeToEmpty > 0
-            text: qsTr("Time to empty: %1").arg(root.durationText(root.battery.timeToEmpty))
+            text: qsTr("Time to empty: %1").arg(TrayUtils.durationText(root.battery.timeToEmpty))
         }
 
         PlasmaComponents.Label {
             objectName: "timeToFull"
             visible: root.battery.timeToFull > 0
-            text: qsTr("Time to full: %1").arg(root.durationText(root.battery.timeToFull))
+            text: qsTr("Time to full: %1").arg(TrayUtils.durationText(root.battery.timeToFull))
         }
     }
 

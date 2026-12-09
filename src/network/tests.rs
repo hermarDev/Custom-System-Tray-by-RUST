@@ -12,6 +12,7 @@ struct FakeNetwork {
     snapshots: Mutex<VecDeque<Option<NetworkSnapshot>>>,
     commands: Arc<Mutex<Vec<NetworkCommand>>>,
     changed: Arc<Notify>,
+    disconnect_on_change: bool,
 }
 
 impl FakeNetwork {
@@ -25,6 +26,7 @@ impl FakeNetwork {
                 snapshots: Mutex::new(snapshots.into()),
                 commands: Arc::clone(&commands),
                 changed: Arc::clone(&changed),
+                disconnect_on_change: false,
             },
             commands,
             changed,
@@ -39,7 +41,7 @@ impl NetworkService for FakeNetwork {
 
     async fn changed(&mut self) -> bool {
         self.changed.notified().await;
-        true
+        !self.disconnect_on_change
     }
 
     async fn perform(&mut self, command: NetworkCommand) {
@@ -280,4 +282,30 @@ async fn tracks_wwan_state_when_modem_present_and_dispatches_set_wwan_enabled() 
     );
 
     task.abort();
+}
+
+#[tokio::test]
+async fn clears_status_when_changed_returns_false() {
+    let initial = NetworkSnapshot {
+        wifi_enabled: true,
+        wifi_hardware_enabled: true,
+        wifi_device_path: Some("/org/freedesktop/NetworkManager/Devices/3".into()),
+        device_state: NM_DEVICE_STATE_ACTIVATED,
+        ..Default::default()
+    };
+    let (mut service, _, changed) = FakeNetwork::new(vec![Some(initial)]);
+    service.disconnect_on_change = true;
+    let (tx, mut rx) = watch::channel(None);
+    let (_cmd_tx, mut cmd_rx) = mpsc::channel(8);
+
+    let task = tokio::spawn(async move {
+        watch_network(service, tx, &mut cmd_rx).await;
+    });
+
+    rx.changed().await.unwrap();
+    assert!(rx.borrow().is_some());
+
+    changed.notify_one();
+    task.await.unwrap();
+    assert!(rx.borrow().is_none());
 }

@@ -625,19 +625,23 @@ Item {
         function test_compactStripRoutesBetweenHomeAndBatterySubView() {
             const controlCenter = findChild(strip, "controlCenterButton")
             const batteryButton = findChild(strip, "batteryButton")
+            const batteryIcon = findChild(strip, "indicatorIcon")
             const stack = findChild(popup, "stackView")
 
             verify(!popup.visible)
+            compare(batteryIcon.color, batteryIcon.Kirigami.Theme.textColor)
             mouseClick(batteryButton)
             verify(popup.visible)
             compare(popup.activeSubView, "battery")
             compare(stack.depth, 2)
             verify(findChild(popup, "batterySubView").visible)
+            compare(batteryIcon.color, batteryIcon.Kirigami.Theme.highlightColor)
 
             mouseClick(controlCenter)
             verify(popup.visible)
             compare(popup.activeSubView, "")
             compare(stack.depth, 1)
+            compare(batteryIcon.color, batteryIcon.Kirigami.Theme.textColor)
 
             mouseClick(controlCenter)
             verify(!popup.visible)
@@ -653,10 +657,11 @@ Item {
             strip.expanded = true
             fakePowerProfile.available = false
             const card = findChild(popup, "batteryCard")
+            const subtitle = findChild(card, "batteryCardSubtitle")
             const empty = findChild(popup, "emptyState")
             verify(card && card.visible)
             compare(findChild(card, "batteryCardTitle").text, "Battery 64%")
-            compare(findChild(card, "batteryCardSubtitle").text, "Discharging")
+            compare(subtitle.text, "Discharging · 1 h 30 min remaining")
 
             mouseClick(card)
             const heading = findChild(popup, "batteryHeading")
@@ -684,6 +689,11 @@ Item {
             compare(timeToFull.text, "Time to full: 45 min")
 
             mouseClick(findChild(popup, "backButton"))
+            compare(subtitle.text, "Charging · 45 min until full")
+
+            fakeBattery.timeToFull = 0
+            compare(subtitle.text, "Charging")
+
             fakeBattery.available = false
             verify(!card.visible)
             verify(empty.visible)
@@ -981,10 +991,15 @@ Item {
             ]
             verify(stripButton.visible)
 
-            // Strip indicator opens the Bluetooth Sub-View directly.
+            // Strip indicator opens the Bluetooth Sub-View directly and tints while active.
+            const stripIcon = findChild(strip, "bluetoothIndicatorIcon")
+            fakeBluetooth.connectedCount = 0
+            compare(stripIcon.color, stripIcon.Kirigami.Theme.textColor)
             mouseClick(stripButton)
             verify(strip.expanded)
             compare(popup.activeSubView, "bluetooth")
+            compare(stripIcon.color, stripIcon.Kirigami.Theme.highlightColor)
+            fakeBluetooth.connectedCount = 1
             const subView = findChild(popup, "bluetoothSubView")
             verify(subView !== null)
 
@@ -1028,31 +1043,47 @@ Item {
 
         function test_networkStripRoutingSplitTileAndHotspot() {
             fakeNetwork.available = true
-            fakeNetwork.connected = true
-            fakeNetwork.activeSsid = "HomeWifi"
-            fakeNetwork.iconName = "network-wireless-signal-excellent-symbolic"
+            fakeNetwork.connected = false
+            fakeNetwork.activeSsid = ""
+            fakeNetwork.iconName = "network-wireless-disconnected-symbolic"
 
             const stripBtn = findChild(strip, "networkButton")
+            const stripIcon = findChild(strip, "networkIndicatorIcon")
             verify(stripBtn && stripBtn.visible)
+            compare(stripIcon.color, stripIcon.Kirigami.Theme.textColor)
             mouseClick(stripBtn)
             verify(strip.expanded)
             compare(popup.activeSubView, "network")
+            compare(stripIcon.color, stripIcon.Kirigami.Theme.highlightColor)
             const subView = findChild(popup, "networkSubView")
             verify(subView && subView.visible)
 
             mouseClick(findChild(subView, "backButton"))
             compare(popup.activeSubView, "")
+            compare(stripIcon.color, stripIcon.Kirigami.Theme.textColor)
             waitForRendering(popup)
 
-            // Home split Wi-Fi tile: icon toggles Wi-Fi, label/chevron opens Network Sub-View
+            // Home split Wi-Fi tile: icon toggles Wi-Fi, label/chevron opens Network Sub-View.
+            // Disconnected with Wi-Fi enabled: toggle is checked/tinted, Sub-View button is NOT checked.
             const toggleBtn = findChild(popup, "networkToggleButton")
             const subViewBtn = findChild(popup, "networkSubViewButton")
             tryVerify(() => toggleBtn && toggleBtn.visible && toggleBtn.width > 0)
             verify(subViewBtn && subViewBtn.visible && subViewBtn.width > 0)
+            verify(toggleBtn.checked)
+            compare(toggleBtn.icon.color, toggleBtn.Kirigami.Theme.highlightColor)
+            verify(!subViewBtn.checked)
+            compare(findChild(popup, "networkStatus").text, "Disconnected")
+
+            // Connected: both toggle and Sub-View button have active accent styling.
+            fakeNetwork.connected = true
+            fakeNetwork.activeSsid = "HomeWifi"
+            fakeNetwork.iconName = "network-wireless-signal-excellent-symbolic"
+            verify(subViewBtn.checked)
             compare(findChild(popup, "networkStatus").text, "HomeWifi")
 
             mouseClick(toggleBtn)
             compare(fakeNetwork.commands, [["toggleWifi", false]])
+            compare(toggleBtn.icon.color, toggleBtn.Kirigami.Theme.textColor)
             mouseClick(subViewBtn)
             compare(popup.activeSubView, "network")
             mouseClick(findChild(popup, "backButton"))
@@ -1282,7 +1313,7 @@ Item {
 
             fakeAudio.streams = [
                 { index: 12, name: "Firefox", iconName: "firefox", volume: 60, muted: false, volumeWritable: true },
-                { index: 19, name: "Fixed Stream", iconName: "audio-x-generic", volume: 100, muted: false, volumeWritable: false }
+                { index: 19, name: "Fixed Stream", iconName: "audio-symbolic", volume: 100, muted: false, volumeWritable: false }
             ]
             wait(0)
             verify(!emptyLabel.visible)

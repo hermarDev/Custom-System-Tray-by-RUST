@@ -7,6 +7,10 @@ use std::collections::HashMap;
 
 use tokio::sync::{mpsc, watch};
 
+const NM_DEVICE_STATE_PREPARE: u32 = 40;
+const NM_DEVICE_STATE_SECONDARIES: u32 = 90;
+const NM_DEVICE_STATE_ACTIVATED: u32 = 100;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum SecurityClass {
     Open,
@@ -210,8 +214,11 @@ impl NetworkSnapshot {
             .map(|g| g.ssid_display.clone())
             .unwrap_or_default();
         let active_strength = active_group.map(|g| g.strength).unwrap_or(0);
-        let connected = !hotspot_active && self.device_state == 100 && !active_ssid.is_empty();
-        let connecting = !hotspot_active && (40..=90).contains(&self.device_state);
+        let connected = !hotspot_active
+            && self.device_state == NM_DEVICE_STATE_ACTIVATED
+            && !active_ssid.is_empty();
+        let connecting = !hotspot_active
+            && (NM_DEVICE_STATE_PREPARE..=NM_DEVICE_STATE_SECONDARIES).contains(&self.device_state);
 
         NetworkStatus {
             wifi_enabled: self.wifi_enabled,
@@ -257,6 +264,16 @@ pub(crate) trait NetworkService {
     async fn perform(&mut self, command: NetworkCommand);
 }
 
+fn publish(status: &watch::Sender<Option<NetworkStatus>>, next: Option<NetworkStatus>) {
+    status.send_if_modified(|current| {
+        if *current == next {
+            return false;
+        }
+        *current = next;
+        true
+    });
+}
+
 pub(crate) async fn watch_network(
     mut service: impl NetworkService,
     status: watch::Sender<Option<NetworkStatus>>,
@@ -264,13 +281,7 @@ pub(crate) async fn watch_network(
 ) {
     'watch: loop {
         let next = service.snapshot().await.map(NetworkSnapshot::into_status);
-        status.send_if_modified(|current| {
-            if *current == next {
-                return false;
-            }
-            *current = next.clone();
-            true
-        });
+        publish(&status, next);
 
         loop {
             tokio::select! {
@@ -290,4 +301,5 @@ pub(crate) async fn watch_network(
             }
         }
     }
+    publish(&status, None);
 }
