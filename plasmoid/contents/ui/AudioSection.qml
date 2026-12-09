@@ -4,22 +4,13 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
+import "TrayUtils.js" as TrayUtils
 
 ColumnLayout {
     id: root
 
     required property QtObject audio
     signal subViewRequested(string subView)
-
-    function volumeIconName(volume: int, muted: bool): string {
-        if (muted || volume <= 0)
-            return "audio-volume-muted-symbolic"
-        if (volume < 34)
-            return "audio-volume-low-symbolic"
-        if (volume < 67)
-            return "audio-volume-medium-symbolic"
-        return "audio-volume-high-symbolic"
-    }
 
     objectName: "audioSection"
     Layout.fillWidth: true
@@ -52,7 +43,7 @@ ColumnLayout {
             objectName: "outputMuteButton"
             checkable: true
             checked: root.audio.outputMuted
-            icon.name: root.volumeIconName(root.audio.outputVolume, root.audio.outputMuted)
+            icon.name: TrayUtils.volumeIconName(root.audio.outputVolume, root.audio.outputMuted)
             icon.color: root.audio.outputMuted ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
             Accessible.name: root.audio.outputMuted ? qsTr("Unmute output") : qsTr("Mute output")
             onClicked: root.audio.toggleOutputMute()

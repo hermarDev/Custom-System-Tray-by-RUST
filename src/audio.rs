@@ -255,7 +255,7 @@ fn build_stream(input: &RawSinkInput, clients: &[RawClient]) -> Option<AudioStre
         input.binary.as_deref(),
         client.and_then(|c| c.binary.as_deref()),
     ])
-    .unwrap_or_else(|| "audio-x-generic".to_string());
+    .unwrap_or_else(|| "audio-symbolic".to_string());
 
     Some(AudioStream {
         index: input.index,
@@ -323,9 +323,7 @@ pub(crate) async fn watch_audio(
     commands: &mut mpsc::Receiver<AudioCommand>,
 ) {
     let mut state = AudioState::default();
-    let mut pending_sink_vol: Option<(String, i32)> = None;
-    let mut pending_source_vol: Option<(String, i32)> = None;
-    let mut pending_stream_vol: Option<(u32, i32)> = None;
+    let mut pending = PendingVolumes::default();
     let coalesce_sleep = tokio::time::sleep(COALESCE_WINDOW);
     tokio::pin!(coalesce_sleep);
     let mut coalesce_armed = false;
@@ -347,50 +345,18 @@ pub(crate) async fn watch_audio(
             }
             () = &mut coalesce_sleep, if coalesce_armed => {
                 coalesce_armed = false;
-                flush_pending_volumes(
-                    &mut backend,
-                    &mut pending_sink_vol,
-                    &mut pending_source_vol,
-                    &mut pending_stream_vol,
-                )
-                .await;
+                pending.flush(&mut backend).await;
             }
             command = commands.recv() => {
                 let Some(command) = command else {
-                    flush_pending_volumes(
-                        &mut backend,
-                        &mut pending_sink_vol,
-                        &mut pending_source_vol,
-                        &mut pending_stream_vol,
-                    )
-                    .await;
+                    pending.flush(&mut backend).await;
                     break;
                 };
-                handle_command(
-                    command,
-                    &mut backend,
-                    &mut state,
-                    &mut pending_sink_vol,
-                    &mut pending_source_vol,
-                    &mut pending_stream_vol,
-                )
-                .await;
+                handle_command(command, &mut backend, &mut state, &mut pending).await;
                 while let Ok(next) = commands.try_recv() {
-                    handle_command(
-                        next,
-                        &mut backend,
-                        &mut state,
-                        &mut pending_sink_vol,
-                        &mut pending_source_vol,
-                        &mut pending_stream_vol,
-                    )
-                    .await;
+                    handle_command(next, &mut backend, &mut state, &mut pending).await;
                 }
-                if (pending_sink_vol.is_some()
-                    || pending_source_vol.is_some()
-                    || pending_stream_vol.is_some())
-                    && !coalesce_armed
-                {
+                if pending.any() && !coalesce_armed {
                     coalesce_sleep.as_mut().reset(tokio::time::Instant::now() + COALESCE_WINDOW);
                     coalesce_armed = true;
                 }
@@ -399,65 +365,95 @@ pub(crate) async fn watch_audio(
     }
 }
 
-async fn flush_pending_volumes(
-    backend: &mut impl AudioBackend,
-    pending_sink_vol: &mut Option<(String, i32)>,
-    pending_source_vol: &mut Option<(String, i32)>,
-    pending_stream_vol: &mut Option<(u32, i32)>,
-) {
-    if let Some((name, volume)) = pending_sink_vol.take() {
-        backend
-            .set_sink_volume(&name, percent_to_pa_volume(volume))
-            .await;
+#[derive(Default)]
+struct PendingVolumes {
+    sink: Option<(String, i32)>,
+    source: Option<(String, i32)>,
+    stream: Option<(u32, i32)>,
+}
+
+impl PendingVolumes {
+    fn any(&self) -> bool {
+        self.sink.is_some() || self.source.is_some() || self.stream.is_some()
     }
-    if let Some((name, volume)) = pending_source_vol.take() {
-        backend
-            .set_source_volume(&name, percent_to_pa_volume(volume))
-            .await;
+
+    async fn flush(&mut self, backend: &mut impl AudioBackend) {
+        if let Some((name, volume)) = self.sink.take() {
+            backend
+                .set_sink_volume(&name, percent_to_pa_volume(volume))
+                .await;
+        }
+        if let Some((name, volume)) = self.source.take() {
+            backend
+                .set_source_volume(&name, percent_to_pa_volume(volume))
+                .await;
+        }
+        if let Some((index, volume)) = self.stream.take() {
+            backend
+                .set_sink_input_volume(index, percent_to_pa_volume(volume))
+                .await;
+        }
     }
-    if let Some((index, volume)) = pending_stream_vol.take() {
-        backend
-            .set_sink_input_volume(index, percent_to_pa_volume(volume))
-            .await;
+}
+
+fn stage_device_volume(
+    active_name: &str,
+    active_volume: &mut i32,
+    devices: &mut [AudioDevice],
+    pending: &mut Option<(String, i32)>,
+    name: String,
+    volume: i32,
+) -> Option<(String, u32)> {
+    let clamped = volume.clamp(0, 100);
+    if active_name == name {
+        *active_volume = clamped;
     }
+    if let Some(dev) = devices.iter_mut().find(|d| d.name == name) {
+        dev.volume = clamped;
+    }
+    let flush_prev = match pending.as_ref() {
+        Some((prev_name, _)) if prev_name != &name => {
+            let (old_name, old_vol) = pending.take().unwrap();
+            Some((old_name, percent_to_pa_volume(old_vol)))
+        }
+        _ => None,
+    };
+    *pending = Some((name, clamped));
+    flush_prev
 }
 
 async fn handle_command(
     command: AudioCommand,
     backend: &mut impl AudioBackend,
     state: &mut AudioState,
-    pending_sink_vol: &mut Option<(String, i32)>,
-    pending_source_vol: &mut Option<(String, i32)>,
-    pending_stream_vol: &mut Option<(u32, i32)>,
+    pending: &mut PendingVolumes,
 ) {
     match command {
         AudioCommand::SetSinkVolume { name, volume } => {
-            let clamped = volume.clamp(0, 100);
-            if state.output_name == name {
-                state.output_volume = clamped;
+            if let Some((old_name, old_pa)) = stage_device_volume(
+                &state.output_name,
+                &mut state.output_volume,
+                &mut state.outputs,
+                &mut pending.sink,
+                name,
+                volume,
+            ) {
+                backend.set_sink_volume(&old_name, old_pa).await;
             }
-            if let Some(dev) = state.outputs.iter_mut().find(|d| d.name == name) {
-                dev.volume = clamped;
-            }
-            if let Some((prev_name, _)) = pending_sink_vol.as_ref()
-                && prev_name != &name
-            {
-                let (old_name, old_vol) = pending_sink_vol.take().unwrap();
-                backend
-                    .set_sink_volume(&old_name, percent_to_pa_volume(old_vol))
-                    .await;
-            }
-            *pending_sink_vol = Some((name, clamped));
         }
         AudioCommand::SetOutputVolume(volume) => {
             if state.output_available {
                 let name = state.output_name.clone();
-                let clamped = volume.clamp(0, 100);
-                state.output_volume = clamped;
-                if let Some(dev) = state.outputs.iter_mut().find(|d| d.name == name) {
-                    dev.volume = clamped;
+                if let Some((old_name, old_pa)) = stage_device_volume(
+                    &state.output_name,
+                    &mut state.output_volume,
+                    &mut state.outputs,
+                    &mut pending.sink,
+                    name,
+                    volume,
+                ) {
+                    backend.set_sink_volume(&old_name, old_pa).await;
                 }
-                *pending_sink_vol = Some((name, clamped));
             }
         }
         AudioCommand::StepOutputVolume(steps) => {
@@ -468,7 +464,7 @@ async fn handle_command(
                 if let Some(dev) = state.outputs.iter_mut().find(|d| d.name == name) {
                     dev.volume = next;
                 }
-                *pending_sink_vol = None;
+                pending.sink = None;
                 backend
                     .set_sink_volume(&name, percent_to_pa_volume(next))
                     .await;
@@ -498,42 +494,34 @@ async fn handle_command(
             backend.set_sink_mute(&name, muted).await;
         }
         AudioCommand::SetDefaultSink(name) => {
-            flush_pending_volumes(
-                backend,
-                pending_sink_vol,
-                pending_source_vol,
-                pending_stream_vol,
-            )
-            .await;
+            pending.flush(backend).await;
             backend.set_default_sink(&name).await;
         }
         AudioCommand::SetSourceVolume { name, volume } => {
-            let clamped = volume.clamp(0, 100);
-            if state.mic_name == name {
-                state.mic_volume = clamped;
+            if let Some((old_name, old_pa)) = stage_device_volume(
+                &state.mic_name,
+                &mut state.mic_volume,
+                &mut state.inputs,
+                &mut pending.source,
+                name,
+                volume,
+            ) {
+                backend.set_source_volume(&old_name, old_pa).await;
             }
-            if let Some(dev) = state.inputs.iter_mut().find(|d| d.name == name) {
-                dev.volume = clamped;
-            }
-            if let Some((prev_name, _)) = pending_source_vol.as_ref()
-                && prev_name != &name
-            {
-                let (old_name, old_vol) = pending_source_vol.take().unwrap();
-                backend
-                    .set_source_volume(&old_name, percent_to_pa_volume(old_vol))
-                    .await;
-            }
-            *pending_source_vol = Some((name, clamped));
         }
         AudioCommand::SetMicVolume(volume) => {
             if state.mic_available {
                 let name = state.mic_name.clone();
-                let clamped = volume.clamp(0, 100);
-                state.mic_volume = clamped;
-                if let Some(dev) = state.inputs.iter_mut().find(|d| d.name == name) {
-                    dev.volume = clamped;
+                if let Some((old_name, old_pa)) = stage_device_volume(
+                    &state.mic_name,
+                    &mut state.mic_volume,
+                    &mut state.inputs,
+                    &mut pending.source,
+                    name,
+                    volume,
+                ) {
+                    backend.set_source_volume(&old_name, old_pa).await;
                 }
-                *pending_source_vol = Some((name, clamped));
             }
         }
         AudioCommand::ToggleMicMute => {
@@ -556,13 +544,7 @@ async fn handle_command(
             backend.set_source_mute(&name, muted).await;
         }
         AudioCommand::SetDefaultSource(name) => {
-            flush_pending_volumes(
-                backend,
-                pending_sink_vol,
-                pending_source_vol,
-                pending_stream_vol,
-            )
-            .await;
+            pending.flush(backend).await;
             backend.set_default_source(&name).await;
         }
         AudioCommand::SetStreamVolume { index, volume } => {
@@ -574,15 +556,15 @@ async fn handle_command(
             }
             let clamped = volume.clamp(0, 100);
             stream.volume = clamped;
-            if let Some((prev_idx, _)) = pending_stream_vol.as_ref()
+            if let Some((prev_idx, _)) = pending.stream.as_ref()
                 && *prev_idx != index
             {
-                let (old_idx, old_vol) = pending_stream_vol.take().unwrap();
+                let (old_idx, old_vol) = pending.stream.take().unwrap();
                 backend
                     .set_sink_input_volume(old_idx, percent_to_pa_volume(old_vol))
                     .await;
             }
-            *pending_stream_vol = Some((index, clamped));
+            pending.stream = Some((index, clamped));
         }
         AudioCommand::SetStreamMute { index, muted } => {
             let Some(stream) = state.streams.iter_mut().find(|s| s.index == index) else {

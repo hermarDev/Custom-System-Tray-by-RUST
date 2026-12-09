@@ -529,7 +529,7 @@ async fn filters_internal_streams_resolves_app_metadata_and_guards_writes() {
 
     assert_eq!(state.streams[2].index, 7);
     assert_eq!(state.streams[2].name, "Unnamed Stream");
-    assert_eq!(state.streams[2].icon_name, "audio-x-generic");
+    assert_eq!(state.streams[2].icon_name, "audio-symbolic");
     assert!(!state.streams[2].volume_writable);
 
     // Non-writable streams (index 2: !volume_writable, index 7: !has_volume) must not issue writes.

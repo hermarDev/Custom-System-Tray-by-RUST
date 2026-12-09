@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
+import "TrayUtils.js" as TrayUtils
 
 ColumnLayout {
     id: root
@@ -23,13 +24,7 @@ ColumnLayout {
                 ? "microphone-sensitivity-muted-symbolic"
                 : "microphone-sensitivity-high-symbolic"
         }
-        if (muted || volume <= 0)
-            return "audio-volume-muted-symbolic"
-        if (volume < 34)
-            return "audio-volume-low-symbolic"
-        if (volume < 67)
-            return "audio-volume-medium-symbolic"
-        return "audio-volume-high-symbolic"
+        return TrayUtils.volumeIconName(volume, muted)
     }
 
     objectName: "audioSubView"
@@ -205,7 +200,7 @@ ColumnLayout {
                 required property var modelData
                 readonly property int streamIndex: modelData?.index ?? -1
                 readonly property string streamName: modelData?.name ?? ""
-                readonly property string streamIconName: modelData?.iconName ?? "audio-x-generic"
+                readonly property string streamIconName: modelData?.iconName ?? "audio-symbolic"
                 readonly property int streamVolume: modelData?.volume ?? 0
                 readonly property bool streamMuted: Boolean(modelData?.muted)
                 readonly property bool streamWritable: Boolean(modelData?.volumeWritable)
@@ -222,7 +217,7 @@ ColumnLayout {
                         Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                         Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
                         source: streamRow.streamIconName
-                        fallback: "audio-x-generic"
+                        fallback: "audio-symbolic"
                     }
 
                     PlasmaComponents.Label {

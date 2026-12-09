@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
+import "TrayUtils.js" as TrayUtils
 
 GridLayout {
     id: strip
@@ -44,16 +45,6 @@ GridLayout {
             subViewRequested(target)
             expansionRequested(true)
         }
-    }
-
-    function audioIconName(): string {
-        if (strip.audio.outputMuted || strip.audio.outputVolume <= 0)
-            return "audio-volume-muted-symbolic"
-        if (strip.audio.outputVolume < 34)
-            return "audio-volume-low-symbolic"
-        if (strip.audio.outputVolume < 67)
-            return "audio-volume-medium-symbolic"
-        return "audio-volume-high-symbolic"
     }
 
     PlasmaComponents.ToolButton {
@@ -102,7 +93,7 @@ GridLayout {
 
         contentItem: StripIcon {
             objectName: "audioIndicatorIcon"
-            source: strip.audioIconName()
+            source: TrayUtils.volumeIconName(strip.audio.outputVolume, strip.audio.outputMuted)
             fallback: "audio-volume-high-symbolic"
             color: (strip.expanded && strip.activeSubView === "audio") || strip.audio.outputMuted
                 ? Kirigami.Theme.highlightColor
@@ -133,7 +124,9 @@ GridLayout {
                 objectName: "indicatorIcon"
                 source: strip.battery.iconName
                 fallback: "battery-good-symbolic"
-                color: strip.battery.charging ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                color: (strip.expanded && strip.activeSubView === "battery") || strip.battery.charging
+                    ? Kirigami.Theme.highlightColor
+                    : Kirigami.Theme.textColor
             }
 
             PlasmaComponents.Label {
@@ -186,7 +179,8 @@ GridLayout {
                     : "network-bluetooth-symbolic")
                 : "network-bluetooth-offline-symbolic"
             fallback: "network-bluetooth-symbolic"
-            color: strip.bluetooth.powered && strip.bluetooth.connectedCount > 0
+            color: (strip.expanded && strip.activeSubView === "bluetooth")
+                || (strip.bluetooth.powered && strip.bluetooth.connectedCount > 0)
                 ? Kirigami.Theme.highlightColor
                 : (strip.bluetooth.powered ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor)
         }
@@ -233,7 +227,8 @@ GridLayout {
             objectName: "networkIndicatorIcon"
             source: strip.network.iconName
             fallback: "network-wireless-symbolic"
-            color: strip.network.connected || strip.network.hotspotActive
+            color: (strip.expanded && strip.activeSubView === "network")
+                || strip.network.connected || strip.network.hotspotActive
                 ? Kirigami.Theme.highlightColor
                 : Kirigami.Theme.textColor
         }

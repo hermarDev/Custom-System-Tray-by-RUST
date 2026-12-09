@@ -5,6 +5,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
+import "TrayUtils.js" as TrayUtils
 
 Item {
     id: popup
@@ -34,32 +35,24 @@ Item {
     Layout.minimumHeight: implicitHeight
 
     function syncSubView() {
-        if (activeSubView === "battery") {
-            if (stackView.depth === 1) {
-                stackView.push(batterySubViewComponent)
-            } else if (stackView.currentItem && stackView.currentItem.objectName !== "batterySubView") {
-                stackView.replace(batterySubViewComponent)
-            }
-        } else if (activeSubView === "bluetooth") {
-            if (stackView.depth === 1) {
-                stackView.push(bluetoothSubViewComponent)
-            } else if (stackView.currentItem && stackView.currentItem.objectName !== "bluetoothSubView") {
-                stackView.replace(bluetoothSubViewComponent)
-            }
-        } else if (activeSubView === "network") {
-            if (stackView.depth === 1) {
-                stackView.push(networkSubViewComponent)
-            } else if (stackView.currentItem && stackView.currentItem.objectName !== "networkSubView") {
-                stackView.replace(networkSubViewComponent)
-            }
-        } else if (activeSubView === "audio") {
-            if (stackView.depth === 1) {
-                stackView.push(audioSubViewComponent)
-            } else if (stackView.currentItem && stackView.currentItem.objectName !== "audioSubView") {
-                stackView.replace(audioSubViewComponent)
-            }
-        } else if (stackView.depth > 1) {
-            stackView.pop(null)
+        const subViews = {
+            battery: { component: batterySubViewComponent, objectName: "batterySubView" },
+            bluetooth: { component: bluetoothSubViewComponent, objectName: "bluetoothSubView" },
+            network: { component: networkSubViewComponent, objectName: "networkSubView" },
+            audio: { component: audioSubViewComponent, objectName: "audioSubView" },
+        }
+        const entry = Object.prototype.hasOwnProperty.call(subViews, activeSubView)
+            ? subViews[activeSubView]
+            : null
+        if (!entry) {
+            if (stackView.depth > 1)
+                stackView.pop(null)
+            return
+        }
+        if (stackView.depth === 1) {
+            stackView.push(entry.component)
+        } else if (stackView.currentItem && stackView.currentItem.objectName !== entry.objectName) {
+            stackView.replace(entry.component)
         }
     }
 
@@ -213,6 +206,7 @@ Item {
                         checked: networkTile.wifiActive
                         enabled: popup.network.wifiHardwareEnabled
                         icon.name: popup.network.iconName
+                        icon.color: checked ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
                         Accessible.name: qsTr("Toggle Wi-Fi")
                         onClicked: popup.network.toggleWifi()
                     }
@@ -221,7 +215,7 @@ Item {
                         objectName: "networkSubViewButton"
                         Layout.fillWidth: true
                         checkable: true
-                        checked: networkTile.wifiActive
+                        checked: popup.network.connected
                         Accessible.name: qsTr("Wi-Fi networks")
                         Accessible.description: networkStatusLabel.text
                         onClicked: popup.subViewRequested("network")
@@ -527,9 +521,15 @@ Item {
                         PlasmaComponents.Label {
                             objectName: "batteryCardSubtitle"
                             Layout.fillWidth: true
-                            text: popup.battery.available
-                                ? popup.battery.stateLabel
-                                : popup.powerProfile.activeProfile
+                            text: {
+                                if (!popup.battery.available)
+                                    return popup.powerProfile.activeProfile
+                                if (popup.battery.timeToEmpty > 0)
+                                    return qsTr("%1 · %2 remaining").arg(popup.battery.stateLabel).arg(TrayUtils.durationText(popup.battery.timeToEmpty))
+                                if (popup.battery.timeToFull > 0)
+                                    return qsTr("%1 · %2 until full").arg(popup.battery.stateLabel).arg(TrayUtils.durationText(popup.battery.timeToFull))
+                                return popup.battery.stateLabel
+                            }
                             color: Kirigami.Theme.disabledTextColor
                             elide: Text.ElideRight
                         }
