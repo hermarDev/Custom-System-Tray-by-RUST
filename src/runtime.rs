@@ -1,12 +1,18 @@
 use std::{sync::OnceLock, time::Duration};
 
-use tokio::{runtime::Runtime, sync::watch};
+use tokio::{
+    runtime::Runtime,
+    sync::{mpsc, watch},
+};
 
 use crate::battery::{Battery, upower::UPower, watch_battery};
+use crate::vault::{VaultRequest, Vaults, plasma::PlasmaVault, watch_vaults};
 
 pub(crate) struct Background {
     pub runtime: Runtime,
     pub battery: watch::Receiver<Option<Battery>>,
+    pub vaults: watch::Receiver<Option<Vaults>>,
+    pub vault_requests: mpsc::Sender<VaultRequest>,
 }
 
 pub(crate) fn background() -> Option<&'static Background> {
@@ -28,7 +34,22 @@ pub(crate) fn background() -> Option<&'static Background> {
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
             });
-            Some(Background { runtime, battery })
+            let (status, vaults) = watch::channel(None);
+            let (vault_requests, mut requests) = mpsc::channel(16);
+            runtime.spawn(async move {
+                loop {
+                    if let Ok(service) = PlasmaVault::connect().await {
+                        watch_vaults(service, status.clone(), &mut requests).await;
+                    }
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            });
+            Some(Background {
+                runtime,
+                battery,
+                vaults,
+                vault_requests,
+            })
         })
         .as_ref()
 }
