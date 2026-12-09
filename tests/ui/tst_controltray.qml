@@ -8,6 +8,77 @@ Item {
     height: 520
 
     QtObject {
+        id: fakeAudio
+        property bool available: false
+        property bool outputAvailable: false
+        property string outputName: ""
+        property string outputDescription: ""
+        property int outputVolume: 0
+        property bool outputMuted: false
+        property bool micAvailable: false
+        property string micName: ""
+        property string micDescription: ""
+        property int micVolume: 0
+        property bool micMuted: false
+        property var outputs: []
+        property var inputs: []
+        property var calls: []
+
+        function setOutputVolume(volume) {
+            calls = [...calls, ["setOutputVolume", volume]]
+            outputVolume = Math.max(0, Math.min(100, volume))
+        }
+
+        function stepOutputVolume(steps) {
+            calls = [...calls, ["stepOutputVolume", steps]]
+            outputVolume = Math.max(0, Math.min(100, outputVolume + steps * 5))
+        }
+
+        function toggleOutputMute() {
+            calls = [...calls, ["toggleOutputMute"]]
+            outputMuted = !outputMuted
+        }
+
+        function setMicVolume(volume) {
+            calls = [...calls, ["setMicVolume", volume]]
+            micVolume = Math.max(0, Math.min(100, volume))
+        }
+
+        function toggleMicMute() {
+            calls = [...calls, ["toggleMicMute"]]
+            micMuted = !micMuted
+        }
+
+        function setSinkVolume(name, volume) {
+            calls = [...calls, ["setSinkVolume", name, volume]]
+        }
+
+        function setSinkMute(name, muted) {
+            calls = [...calls, ["setSinkMute", name, muted]]
+        }
+
+        function setDefaultSink(name) {
+            calls = [...calls, ["setDefaultSink", name]]
+            outputs = outputs.map(d => Object.assign({}, d, { isDefault: d.name === name }))
+            outputName = name
+        }
+
+        function setSourceVolume(name, volume) {
+            calls = [...calls, ["setSourceVolume", name, volume]]
+        }
+
+        function setSourceMute(name, muted) {
+            calls = [...calls, ["setSourceMute", name, muted]]
+        }
+
+        function setDefaultSource(name) {
+            calls = [...calls, ["setDefaultSource", name]]
+            inputs = inputs.map(d => Object.assign({}, d, { isDefault: d.name === name }))
+            micName = name
+        }
+    }
+
+    QtObject {
         id: fakeBattery
         property bool available: true
         property int percentage: 64
@@ -82,6 +153,7 @@ Item {
 
     Tray.CompactStrip {
         id: strip
+        audio: fakeAudio
         battery: fakeBattery
         brightness: fakeBrightness
         nightLight: fakeNightLight
@@ -95,6 +167,7 @@ Item {
     Tray.ExpandedPopup {
         id: popup
         y: strip.height
+        audio: fakeAudio
         battery: fakeBattery
         brightness: fakeBrightness
         nightLight: fakeNightLight
@@ -115,6 +188,20 @@ Item {
         when: windowShown
 
         function init() {
+            fakeAudio.available = false
+            fakeAudio.outputAvailable = false
+            fakeAudio.outputName = ""
+            fakeAudio.outputDescription = ""
+            fakeAudio.outputVolume = 0
+            fakeAudio.outputMuted = false
+            fakeAudio.micAvailable = false
+            fakeAudio.micName = ""
+            fakeAudio.micDescription = ""
+            fakeAudio.micVolume = 0
+            fakeAudio.micMuted = false
+            fakeAudio.outputs = []
+            fakeAudio.inputs = []
+            fakeAudio.calls = []
             fakeBattery.available = true
             fakeBattery.percentage = 64
             fakeBattery.charging = false
@@ -714,6 +801,118 @@ Item {
             else
                 mouseClick(open)
             compare(fakeVault.requests, [["open", "/vault/29"]])
+        }
+
+        function test_audioStripSpeakerClickScrollAndMiddleClick() {
+            verify(!findChild(strip, "audioButton").visible)
+
+            fakeAudio.available = true
+            fakeAudio.outputAvailable = true
+            fakeAudio.outputName = "alsa_output.speakers"
+            fakeAudio.outputDescription = "Speakers"
+            fakeAudio.outputVolume = 50
+            fakeAudio.outputMuted = false
+            fakeAudio.outputs = [
+                { name: "alsa_output.speakers", description: "Speakers", volume: 50, muted: false, isDefault: true }
+            ]
+
+            const button = findChild(strip, "audioButton")
+            const icon = findChild(strip, "audioIndicatorIcon")
+            verify(button && button.visible)
+            compare(icon.source, "audio-volume-medium-symbolic")
+
+            // Wheel scroll steps output volume without opening popup
+            mouseWheel(button, button.width / 2, button.height / 2, 0, 120)
+            verify(!popup.visible)
+            compare(fakeAudio.calls, [["stepOutputVolume", 1]])
+
+            // Middle click toggles output mute without opening popup
+            mouseClick(button, button.width / 2, button.height / 2, Qt.MiddleButton)
+            verify(!popup.visible)
+            verify(fakeAudio.outputMuted)
+            compare(icon.source, "audio-volume-muted-symbolic")
+
+            // Left click opens Audio Sub-View on Outputs tab
+            mouseClick(button)
+            verify(popup.visible)
+            compare(popup.activeSubView, "audio")
+            const subView = findChild(popup, "audioSubView")
+            verify(subView && subView.visible)
+            verify(findChild(subView, "outputsTab").checked)
+            verify(!findChild(subView, "inputsTab").checked)
+        }
+
+        function test_audioHomeSlidersAndAudioSubViewTabsAndSettings() {
+            fakeAudio.available = true
+            fakeAudio.outputAvailable = true
+            fakeAudio.outputName = "alsa_output.speakers"
+            fakeAudio.outputDescription = "Speakers"
+            fakeAudio.outputVolume = 40
+            fakeAudio.outputMuted = false
+            fakeAudio.micAvailable = true
+            fakeAudio.micName = "alsa_input.mic"
+            fakeAudio.micDescription = "Built-in Mic"
+            fakeAudio.micVolume = 25
+            fakeAudio.micMuted = false
+            fakeAudio.outputs = [
+                { name: "alsa_output.speakers", description: "Speakers", volume: 40, muted: false, isDefault: true },
+                { name: "bluez_output.headphones", description: "Headphones", volume: 70, muted: false, isDefault: false }
+            ]
+            fakeAudio.inputs = [
+                { name: "alsa_input.mic", description: "Built-in Mic", volume: 25, muted: false, isDefault: true },
+                { name: "usb_input.headset", description: "Headset Mic", volume: 80, muted: true, isDefault: false }
+            ]
+
+            strip.expanded = true
+            const section = findChild(popup, "audioSection")
+            verify(section && section.visible)
+            compare(findChild(section, "outputVolumePercentage").text, "40%")
+            compare(findChild(section, "micVolumePercentage").text, "25%")
+
+            const outputSlider = findChild(section, "outputVolumeSlider")
+            const micSlider = findChild(section, "micVolumeSlider")
+            wait(0)
+            mouseClick(outputSlider, outputSlider.width - 1, outputSlider.height / 2)
+            compare(fakeAudio.outputVolume, 100)
+            compare(findChild(section, "outputVolumePercentage").text, "100%")
+
+            mouseClick(findChild(section, "outputMuteButton"))
+            verify(fakeAudio.outputMuted)
+
+            mouseClick(micSlider, 1, micSlider.height / 2)
+            compare(fakeAudio.micVolume, 0)
+            mouseClick(findChild(section, "micMuteButton"))
+            verify(fakeAudio.micMuted)
+
+            // Navigate to Audio Sub-View from Home
+            mouseClick(findChild(section, "audioSubViewButton"))
+            compare(popup.activeSubView, "audio")
+            const subView = findChild(popup, "audioSubView")
+            verify(subView && subView.visible)
+
+            // Outputs tab (default): switch default sink
+            const headphonesRadio = findChild(subView, "outputDefaultRadio1")
+            verify(headphonesRadio && headphonesRadio.visible)
+            compare(headphonesRadio.text, "Headphones")
+            mouseClick(headphonesRadio)
+            compare(fakeAudio.outputName, "bluez_output.headphones")
+
+            // Switch to Inputs tab and switch default source
+            mouseClick(findChild(subView, "inputsTab"))
+            const headsetRadio = findChild(subView, "inputDefaultRadio1")
+            verify(headsetRadio && headsetRadio.visible)
+            compare(headsetRadio.text, "Headset Mic")
+            mouseClick(headsetRadio)
+            compare(fakeAudio.micName, "usb_input.headset")
+
+            // Audio Settings... footer link
+            mouseClick(findChild(subView, "audioSettingsButton"))
+            compare(settingsSpy.count, 1)
+            compare(settingsSpy.signalArguments[0][0], "kcm_pulseaudio")
+
+            // Back button returns to Home
+            mouseClick(findChild(subView, "backButton"))
+            compare(popup.activeSubView, "")
         }
     }
 }
