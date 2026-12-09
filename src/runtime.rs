@@ -7,6 +7,7 @@ use tokio::{
 };
 
 use crate::{
+    airplane_mode::{AirplaneModeCommand, AirplaneModeState, watch_airplane_mode},
     audio::{AudioCommand, AudioState, pulse::PulseAudioBackend, run_audio_loop},
     battery::{Battery, upower::UPower, watch_battery},
     bluetooth::{BluetoothCommand, BluetoothState, bluez::BlueZ, watch_bluetooth},
@@ -20,6 +21,8 @@ use crate::{
 
 pub(crate) struct Background {
     pub runtime: Runtime,
+    pub airplane_mode: watch::Receiver<AirplaneModeState>,
+    pub airplane_mode_commands: mpsc::Sender<AirplaneModeCommand>,
     pub audio: watch::Receiver<AudioState>,
     pub audio_commands: mpsc::Sender<AudioCommand>,
     pub battery: watch::Receiver<Option<Battery>>,
@@ -135,6 +138,26 @@ pub(crate) fn background() -> Option<&'static Background> {
                 }
             });
 
+            let (airplane_status, airplane_mode) = watch::channel(AirplaneModeState::default());
+            let (airplane_mode_commands, mut airplane_cmds) = mpsc::channel(16);
+            {
+                let net_rx = network.clone();
+                let bt_rx = bluetooth.clone();
+                let net_cmd_tx = network_commands.clone();
+                let bt_cmd_tx = bluetooth_commands.clone();
+                runtime.spawn(async move {
+                    watch_airplane_mode(
+                        net_rx,
+                        bt_rx,
+                        net_cmd_tx,
+                        bt_cmd_tx,
+                        airplane_status,
+                        &mut airplane_cmds,
+                    )
+                    .await;
+                });
+            }
+
             let (dnd_status, dnd) = watch::channel(DndStatus::default());
             let (dnd_commands, mut dnd_cmds) = mpsc::channel(16);
             runtime.spawn(async move {
@@ -151,9 +174,10 @@ pub(crate) fn background() -> Option<&'static Background> {
                     }
                 }
             });
-
             Some(Background {
                 runtime,
+                airplane_mode,
+                airplane_mode_commands,
                 audio,
                 audio_commands,
                 battery,

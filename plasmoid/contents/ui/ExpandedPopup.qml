@@ -18,6 +18,7 @@ Item {
     required property QtObject powerProfile
     required property QtObject vault
     required property QtObject network
+    required property QtObject airplaneMode
     property string activeSubView: ""
     property bool pinned: false
     signal subViewRequested(string subView)
@@ -120,7 +121,7 @@ Item {
                 columns: 2
                 columnSpacing: Kirigami.Units.smallSpacing
                 rowSpacing: Kirigami.Units.smallSpacing
-                visible: popup.network.available || popup.bluetooth.available || popup.nightLight.available || popup.dnd.available
+                visible: popup.network.available || popup.bluetooth.available || popup.nightLight.available || popup.dnd.available || popup.airplaneMode.available
 
                 RowLayout {
                     id: bluetoothTile
@@ -418,6 +419,52 @@ Item {
                                         return qsTr("Off")
                                     return popup.dnd.manual ? qsTr("On") : qsTr("Inhibited")
                                 }
+                                color: Kirigami.Theme.disabledTextColor
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
+
+                PlasmaComponents.Button {
+                    id: airplaneModeTile
+                    objectName: "airplaneModeTile"
+                    Layout.fillWidth: true
+                    visible: popup.airplaneMode.available
+                    checkable: true
+                    checked: popup.airplaneMode.active
+                    Accessible.name: qsTr("Airplane Mode")
+                    Accessible.description: airplaneModeStatusLabel.text
+                    onClicked: popup.airplaneMode.toggle()
+
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Kirigami.Icon {
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                            Layout.preferredHeight: Layout.preferredWidth
+                            source: "airplane-mode-symbolic"
+                            fallback: "network-wireless-offline-symbolic"
+                            isMask: true
+                            color: popup.airplaneMode.active ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            PlasmaComponents.Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Airplane Mode")
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+
+                            PlasmaComponents.Label {
+                                id: airplaneModeStatusLabel
+                                objectName: "airplaneModeStatus"
+                                Layout.fillWidth: true
+                                text: popup.airplaneMode.active ? qsTr("On") : qsTr("Off")
                                 color: Kirigami.Theme.disabledTextColor
                                 elide: Text.ElideRight
                             }

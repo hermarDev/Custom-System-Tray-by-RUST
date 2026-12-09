@@ -41,6 +41,10 @@ TestCase {
         id: network
     }
 
+    AirplaneModeController {
+        id: airplaneMode
+    }
+
     function test_audioControllerIsRegistered() {
         compare(typeof audio.available, "boolean")
         compare(typeof audio.outputAvailable, "boolean")
@@ -154,5 +158,12 @@ TestCase {
         compare(typeof network.disconnectActive, "function")
         compare(typeof network.toggleHotspot, "function")
         compare(typeof network.requestScan, "function")
+    }
+
+    function test_airplaneModeControllerIsRegistered() {
+        compare(typeof airplaneMode.available, "boolean")
+        compare(typeof airplaneMode.active, "boolean")
+        compare(typeof airplaneMode.toggle, "function")
+        compare(typeof airplaneMode.setActive, "function")
     }
 }

@@ -76,6 +76,9 @@ pub(crate) struct SavedProfile {
 pub(crate) struct NetworkSnapshot {
     pub wifi_enabled: bool,
     pub wifi_hardware_enabled: bool,
+    pub wwan_enabled: bool,
+    pub wwan_hardware_enabled: bool,
+    pub has_wwan_device: bool,
     pub wifi_device_path: Option<String>,
     pub device_state: u32,
     pub active_connection_path: Option<String>,
@@ -101,6 +104,9 @@ pub(crate) struct NetworkStatus {
     pub wifi_enabled: bool,
     pub wifi_hardware_enabled: bool,
     pub has_wifi_device: bool,
+    pub wwan_enabled: bool,
+    pub wwan_hardware_enabled: bool,
+    pub has_wwan_device: bool,
     pub connected: bool,
     pub connecting: bool,
     pub active_ssid: String,
@@ -211,6 +217,9 @@ impl NetworkSnapshot {
             wifi_enabled: self.wifi_enabled,
             wifi_hardware_enabled: self.wifi_hardware_enabled,
             has_wifi_device,
+            wwan_enabled: self.wwan_enabled,
+            wwan_hardware_enabled: self.wwan_hardware_enabled,
+            has_wwan_device: self.has_wwan_device,
             connected,
             connecting,
             active_ssid,
@@ -226,6 +235,7 @@ impl NetworkSnapshot {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NetworkCommand {
     SetWifiEnabled(bool),
+    SetWwanEnabled(bool),
     ConnectSaved {
         profile_path: String,
         ap_path: String,

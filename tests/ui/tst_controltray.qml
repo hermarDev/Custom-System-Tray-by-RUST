@@ -244,6 +244,23 @@ Item {
         }
     }
 
+    QtObject {
+        id: fakeAirplaneMode
+        property bool available: false
+        property bool active: false
+        property var calls: []
+
+        function toggle() {
+            calls = [...calls, ["toggle"]]
+            active = !active
+        }
+
+        function setActive(value) {
+            calls = [...calls, ["setActive", value]]
+            active = value
+        }
+    }
+
     Tray.CompactStrip {
         id: strip
         audio: fakeAudio
@@ -272,6 +289,7 @@ Item {
         powerProfile: fakePowerProfile
         vault: fakeVault
         network: fakeNetwork
+        airplaneMode: fakeAirplaneMode
         visible: strip.expanded
         onSubViewRequested: subView => activeSubView = subView
     }
@@ -350,6 +368,9 @@ Item {
             fakeNetwork.hotspotActive = false
             fakeNetwork.accessPoints = []
             fakeNetwork.commands = []
+            fakeAirplaneMode.available = false
+            fakeAirplaneMode.active = false
+            fakeAirplaneMode.calls = []
             strip.expanded = false
             strip.vertical = false
             popup.activeSubView = ""
@@ -1025,6 +1046,28 @@ Item {
             mouseClick(hotspotTile)
             compare(fakeNetwork.commands[1], ["toggleHotspot"])
             verify(fakeNetwork.hotspotActive)
+        }
+
+        function test_airplaneModeTileReflectsStateAndToggles() {
+            strip.expanded = true
+            const tile = findChild(popup, "airplaneModeTile")
+            verify(tile)
+            verify(!tile.visible)
+
+            fakeAirplaneMode.available = true
+            verify(tile.visible)
+            verify(!tile.checked)
+            compare(findChild(tile, "airplaneModeStatus").text, "Off")
+
+            mouseClick(tile)
+            compare(fakeAirplaneMode.calls, [["toggle"]])
+            verify(tile.checked)
+            compare(findChild(tile, "airplaneModeStatus").text, "On")
+
+            // External radio state change updates tile live
+            fakeAirplaneMode.active = false
+            verify(!tile.checked)
+            compare(findChild(tile, "airplaneModeStatus").text, "Off")
         }
 
         function test_networkSubViewActions() {
