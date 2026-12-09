@@ -43,6 +43,7 @@ TestCase {
         compare(typeof audio.micMuted, "boolean")
         compare(typeof audio.outputs.length, "number")
         compare(typeof audio.inputs.length, "number")
+        compare(typeof audio.streams.length, "number")
         compare(typeof audio.setOutputVolume, "function")
         compare(typeof audio.stepOutputVolume, "function")
         compare(typeof audio.toggleOutputMute, "function")
@@ -54,6 +55,8 @@ TestCase {
         compare(typeof audio.setSourceVolume, "function")
         compare(typeof audio.setSourceMute, "function")
         compare(typeof audio.setDefaultSource, "function")
+        compare(typeof audio.setStreamVolume, "function")
+        compare(typeof audio.setStreamMute, "function")
     }
 
     function test_batteryControllerIsRegistered() {

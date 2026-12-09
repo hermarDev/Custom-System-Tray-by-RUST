@@ -4,7 +4,7 @@ use cxx_qt::{CxxQtType, Initialize, Threading};
 use cxx_qt_lib::{QList, QMap, QMapPair_QString_QVariant, QString, QVariant};
 
 use crate::{
-    audio::{AudioCommand, AudioDevice, AudioState},
+    audio::{AudioCommand, AudioDevice, AudioState, AudioStream},
     runtime::{Subscription, background, spawn_watch},
 };
 
@@ -36,6 +36,7 @@ mod ffi {
         #[qproperty(bool, mic_muted, READ, NOTIFY = audio_changed, cxx_name = "micMuted")]
         #[qproperty(QList_QVariant, outputs, READ, NOTIFY = audio_changed)]
         #[qproperty(QList_QVariant, inputs, READ, NOTIFY = audio_changed)]
+        #[qproperty(QList_QVariant, streams, READ, NOTIFY = audio_changed)]
         type AudioController = super::AudioControllerRust;
 
         #[qsignal]
@@ -85,6 +86,14 @@ mod ffi {
         #[qinvokable]
         #[cxx_name = "setDefaultSource"]
         fn set_default_source(self: &AudioController, name: &QString);
+
+        #[qinvokable]
+        #[cxx_name = "setStreamVolume"]
+        fn set_stream_volume(self: &AudioController, index: i32, volume: i32);
+
+        #[qinvokable]
+        #[cxx_name = "setStreamMute"]
+        fn set_stream_mute(self: &AudioController, index: i32, muted: bool);
     }
 
     impl cxx_qt::Threading for AudioController {}
@@ -106,6 +115,7 @@ pub struct AudioControllerRust {
     mic_muted: bool,
     outputs: DeviceList,
     inputs: DeviceList,
+    streams: DeviceList,
     updates: Option<Subscription>,
 }
 
@@ -180,6 +190,18 @@ impl ffi::AudioController {
         self.send(AudioCommand::SetDefaultSource(name.into()));
     }
 
+    fn set_stream_volume(&self, index: i32, volume: i32) {
+        if let Ok(idx) = u32::try_from(index) {
+            self.send(AudioCommand::SetStreamVolume { index: idx, volume });
+        }
+    }
+
+    fn set_stream_mute(&self, index: i32, muted: bool) {
+        if let Ok(idx) = u32::try_from(index) {
+            self.send(AudioCommand::SetStreamMute { index: idx, muted });
+        }
+    }
+
     fn send(&self, command: AudioCommand) {
         if self.rust().available
             && let Some(background) = background()
@@ -203,6 +225,7 @@ impl ffi::AudioController {
         data.mic_muted = state.mic_muted;
         data.outputs = state.outputs.into_iter().map(device_variant).collect();
         data.inputs = state.inputs.into_iter().map(device_variant).collect();
+        data.streams = state.streams.into_iter().map(stream_variant).collect();
         self.audio_changed();
     }
 }
@@ -217,5 +240,22 @@ fn device_variant(device: AudioDevice) -> QVariant {
     properties.insert("volume".into(), QVariant::from(&device.volume));
     properties.insert("muted".into(), QVariant::from(&device.muted));
     properties.insert("isDefault".into(), QVariant::from(&device.is_default));
+    QVariant::from(&properties)
+}
+
+fn stream_variant(stream: AudioStream) -> QVariant {
+    let mut properties = QMap::<QMapPair_QString_QVariant>::default();
+    properties.insert("index".into(), QVariant::from(&(stream.index as i32)));
+    properties.insert("name".into(), QVariant::from(&QString::from(stream.name)));
+    properties.insert(
+        "iconName".into(),
+        QVariant::from(&QString::from(stream.icon_name)),
+    );
+    properties.insert("volume".into(), QVariant::from(&stream.volume));
+    properties.insert("muted".into(), QVariant::from(&stream.muted));
+    properties.insert(
+        "volumeWritable".into(),
+        QVariant::from(&stream.volume_writable),
+    );
     QVariant::from(&properties)
 }
