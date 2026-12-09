@@ -15,6 +15,9 @@ use crate::{
     dnd::{DndStatus, notifications::PlasmaNotifications, watch_dnd},
     network::{NetworkCommand, NetworkStatus, networkmanager::NetworkManager, watch_network},
     night_light::{NightLight, kwin::KWinNightLight, watch_night_light},
+    power_action::{
+        PowerActionCommand, PowerActions, system::SystemPowerActions, watch_power_actions,
+    },
     power_profile::{PowerProfile, Profile, ppd::PowerProfilesDaemon, watch_power_profiles},
     vault::{VaultRequest, Vaults, plasma::PlasmaVault, watch_vaults},
 };
@@ -34,6 +37,8 @@ pub(crate) struct Background {
     pub dnd_commands: mpsc::Sender<()>,
     pub network: watch::Receiver<Option<NetworkStatus>>,
     pub network_commands: mpsc::Sender<NetworkCommand>,
+    pub power_action: watch::Receiver<PowerActions>,
+    pub power_action_commands: mpsc::Sender<PowerActionCommand>,
     pub power_profile: watch::Receiver<Option<PowerProfile>>,
     pub profile_requests: watch::Sender<Option<Profile>>,
     pub vaults: watch::Receiver<Option<Vaults>>,
@@ -174,6 +179,28 @@ pub(crate) fn background() -> Option<&'static Background> {
                     }
                 }
             });
+
+            let (power_action_status, power_action) = watch::channel(PowerActions::default());
+            let (power_action_commands, mut power_action_cmds) = mpsc::channel(16);
+            runtime.spawn(async move {
+                while !power_action_cmds.is_closed() {
+                    match SystemPowerActions::connect().await {
+                        Ok(service) => {
+                            while power_action_cmds.try_recv().is_ok() {}
+                            watch_power_actions(
+                                service,
+                                &mut power_action_cmds,
+                                &power_action_status,
+                            )
+                            .await;
+                            if !power_action_cmds.is_closed() {
+                                tokio::time::sleep(Duration::from_millis(200)).await;
+                            }
+                        }
+                        Err(_) => tokio::time::sleep(Duration::from_secs(2)).await,
+                    }
+                }
+            });
             Some(Background {
                 runtime,
                 airplane_mode,
@@ -189,6 +216,8 @@ pub(crate) fn background() -> Option<&'static Background> {
                 dnd_commands,
                 network,
                 network_commands,
+                power_action,
+                power_action_commands,
                 power_profile,
                 profile_requests,
                 vaults,

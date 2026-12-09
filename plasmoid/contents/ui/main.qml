@@ -60,6 +60,10 @@ PlasmoidItem {
         id: airplaneModeController
     }
 
+    PowerActionController {
+        id: powerActionController
+    }
+
     compactRepresentation: CompactStrip {
         audio: audioController
         battery: batteryController
@@ -88,6 +92,7 @@ PlasmoidItem {
         vault: vaultController
         network: networkController
         airplaneMode: airplaneModeController
+        powerAction: powerActionController
         activeSubView: tray.activeSubView
         pinned: tray.popupPinned
         onPinnedChanged: tray.popupPinned = pinned
