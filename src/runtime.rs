@@ -1,12 +1,18 @@
 use std::{sync::OnceLock, time::Duration};
 
-use tokio::{runtime::Runtime, sync::watch};
+use tokio::{
+    runtime::Runtime,
+    sync::{mpsc, watch},
+};
 
 use crate::battery::{Battery, upower::UPower, watch_battery};
+use crate::brightness::{Command, Display, powerdevil::PowerDevil, watch_brightness};
 
 pub(crate) struct Background {
     pub runtime: Runtime,
     pub battery: watch::Receiver<Option<Battery>>,
+    pub brightness: watch::Receiver<Vec<Display>>,
+    pub brightness_commands: mpsc::Sender<Command>,
 }
 
 pub(crate) fn background() -> Option<&'static Background> {
@@ -28,7 +34,23 @@ pub(crate) fn background() -> Option<&'static Background> {
                     tokio::time::sleep(Duration::from_secs(2)).await;
                 }
             });
-            Some(Background { runtime, battery })
+            let (brightness_status, brightness) = watch::channel(Vec::new());
+            let (brightness_commands, mut commands) = mpsc::channel(32);
+            runtime.spawn(async move {
+                loop {
+                    if let Ok(device) = PowerDevil::connect().await {
+                        while commands.try_recv().is_ok() {}
+                        watch_brightness(device, brightness_status.clone(), &mut commands).await;
+                    }
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+            });
+            Some(Background {
+                runtime,
+                battery,
+                brightness,
+                brightness_commands,
+            })
         })
         .as_ref()
 }

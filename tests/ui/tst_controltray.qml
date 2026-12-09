@@ -16,9 +16,31 @@ Item {
         property string iconName: "battery-good-symbolic"
     }
 
+    QtObject {
+        id: fakeBrightness
+        property var displays: []
+        readonly property bool available: displays.length > 0
+        property var lastSet: null
+        property var wheelSteps: []
+        property bool publishWrites: true
+
+        function setBrightness(id, brightness) {
+            lastSet = [id, brightness]
+            if (publishWrites) {
+                displays = displays.map(display => display.id === id
+                    ? Object.assign({}, display, { brightness: brightness }) : display)
+            }
+        }
+
+        function stepPrimary(steps) {
+            wheelSteps = [...wheelSteps, steps]
+        }
+    }
+
     Tray.CompactStrip {
         id: strip
         battery: fakeBattery
+        brightness: fakeBrightness
         onExpansionRequested: value => expanded = value
     }
 
@@ -26,6 +48,7 @@ Item {
         id: popup
         y: strip.height
         battery: fakeBattery
+        brightness: fakeBrightness
         visible: strip.expanded
     }
 
@@ -39,8 +62,79 @@ Item {
             fakeBattery.state = 2
             fakeBattery.timeToEmpty = 5400
             fakeBattery.timeToFull = 0
+            fakeBrightness.displays = []
+            fakeBrightness.lastSet = null
+            fakeBrightness.wheelSteps = []
+            fakeBrightness.publishWrites = true
             strip.expanded = false
             strip.vertical = false
+        }
+
+        function test_sliderCanReturnToTheLastReportedBrightnessBeforeAReply() {
+            strip.expanded = true
+            fakeBrightness.publishWrites = false
+            fakeBrightness.displays = [{ id: "display0", label: "Display", brightness: 80, maximum: 80 }]
+            const slider = findChild(popup, "brightnessSlider0")
+            wait(0)
+
+            mouseClick(slider, 1, slider.height / 2)
+            compare(fakeBrightness.lastSet, ["display0", 0])
+            mouseClick(slider, slider.width - 1, slider.height / 2)
+            compare(fakeBrightness.lastSet, ["display0", 80])
+        }
+
+        function test_wheelStepsBrightnessWithoutOpeningPopup() {
+            const x = strip.width / 2
+            const y = strip.height / 2
+            mouseWheel(strip, x, y, 0, 120)
+            compare(fakeBrightness.wheelSteps, [])
+
+            fakeBrightness.displays = [{ id: "display0", label: "Display", brightness: 50, maximum: 100 }]
+            mouseWheel(strip, x, y, 0, 60)
+            compare(fakeBrightness.wheelSteps, [])
+            mouseWheel(strip, x, y, 0, 60)
+            mouseWheel(strip, x, y, 0, -240)
+            compare(fakeBrightness.wheelSteps, [1, -2])
+            verify(!popup.visible)
+
+            mouseClick(strip, x, y, Qt.LeftButton)
+            verify(popup.visible)
+            mouseWheel(strip, x, y, 0, 120)
+            compare(fakeBrightness.wheelSteps, [1, -2, 1])
+            verify(popup.visible)
+        }
+
+        function test_popupControlsEachDisplayAndHidesWithNoDisplays() {
+            strip.expanded = true
+            fakeBattery.available = false
+            const display = { id: "display0", label: "External monitor", brightness: 32, maximum: 80 }
+            const internal = { id: "display1", label: "Built-in display", brightness: 75, maximum: 100 }
+            fakeBrightness.displays = [display, internal]
+
+            const section = findChild(popup, "brightnessSection")
+            const externalSlider = findChild(section, "brightnessSlider0")
+            const internalSlider = findChild(section, "brightnessSlider1")
+            verify(section.visible)
+            verify(!findChild(popup, "emptyState").visible)
+            compare(findChild(section, "displayLabel0").text, "External monitor")
+            compare(findChild(section, "displayLabel1").text, "Built-in display")
+            compare(findChild(section, "brightnessPercentage0").text, "40%")
+            compare(findChild(section, "brightnessPercentage1").text, "75%")
+            compare(findChild(section, "brightnessLow0").source, "brightness-low-symbolic")
+            compare(findChild(section, "brightnessHigh0").source, "brightness-high-symbolic")
+
+            wait(0)
+            mouseClick(externalSlider, externalSlider.width - 1, externalSlider.height / 2)
+            compare(fakeBrightness.lastSet, ["display0", 80])
+            compare(internalSlider.value, 75)
+            compare(findChild(section, "brightnessPercentage0").text, "100%")
+
+            fakeBrightness.displays = [internal]
+            verify(!findChild(section, "displayLabel0").visible)
+            compare(findChild(section, "brightnessPercentage0").text, "75%")
+            fakeBrightness.displays = []
+            verify(!section.visible)
+            verify(findChild(popup, "emptyState").visible)
         }
 
         function test_leftClickTogglesExpandedPopup() {

@@ -5,7 +5,8 @@ fn main() {
     let builder = CxxQtBuilder::new_qml_module(
         QmlModule::new("dev.hermar.customtray").plugin_type(PluginType::Dynamic),
     )
-    .file("src/battery_controller.rs");
+    .file("src/battery_controller.rs")
+    .file("src/brightness_controller.rs");
 
     // SAFETY: Only rename moc's two C functions. Their signatures stay unchanged.
     unsafe {

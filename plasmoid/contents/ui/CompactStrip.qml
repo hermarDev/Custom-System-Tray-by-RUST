@@ -9,6 +9,7 @@ PlasmaComponents.ToolButton {
     id: strip
 
     required property QtObject battery
+    required property QtObject brightness
     property bool vertical: false
     property bool expanded: false
     property bool expandedOnPress: false
@@ -29,6 +30,28 @@ PlasmaComponents.ToolButton {
     // Plasma can dismiss an open popup on press, before the button emits clicked.
     onPressed: expandedOnPress = expanded
     onClicked: expansionRequested(!expandedOnPress)
+
+    MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.NoButton
+        enabled: strip.brightness.available
+
+        property int wheelRemainder: 0
+
+        onEnabledChanged: wheelRemainder = 0
+        onWheel: wheel => {
+            if (wheel.angleDelta.y === 0) {
+                wheel.accepted = false
+                return
+            }
+            wheelRemainder += wheel.angleDelta.y
+            const steps = Math.trunc(wheelRemainder / 120)
+            if (steps !== 0) {
+                wheelRemainder -= steps * 120
+                strip.brightness.stepPrimary(steps)
+            }
+        }
+    }
 
     contentItem: RowLayout {
         spacing: Kirigami.Units.smallSpacing

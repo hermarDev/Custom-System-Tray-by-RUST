@@ -3,7 +3,10 @@
 Control Tray is a standalone Plasma 6 panel widget. The Compact Strip shows
 Battery charge on horizontal panels and a Battery icon on vertical panels.
 Left-click to open or close the Expanded Popup with charge state and time
-estimates. When Battery is unavailable, the strip shows a brightness icon.
+estimates and a Screen Brightness slider for each controllable display.
+Scroll over the Compact Strip to adjust the built-in display or the first
+controllable display when there is no built-in display. When Battery is
+unavailable, the strip shows a brightness icon.
 
 ## Build and test
 
@@ -18,8 +21,9 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-Cargo tests use a fake UPower adapter. CTest runs the offscreen QML behavior
-tests and loads the compiled `dev.hermar.customtray` module in a second test.
+Cargo tests use fake UPower and PowerDevil adapters. CTest runs the offscreen
+QML behavior tests and loads the compiled `dev.hermar.customtray` module in a
+second test.
 
 ## Install for your user
 
