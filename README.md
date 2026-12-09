@@ -36,8 +36,38 @@ cmake --build build --target install-local
 
 The default prefix is `~/.local`. The target also writes
 `plasma-workspace/env/customtray-qml.sh` under `$XDG_CONFIG_HOME` (default
-`~/.config`). Log out and back in, then add **Control Tray** from the Plasma
-widget picker. The drop-in keeps any existing `QML_IMPORT_PATH` entries.
+`~/.config`). The drop-in keeps any existing `QML_IMPORT_PATH` entries.
+
+First install:
+
+1. Log out and back in so `plasmashell` picks up `customtray-qml.sh`.
+2. Right-click the panel -> **Enter Edit Mode** -> **Add Widgets...** and add **Control Tray**.
+
+To preview in a standalone window before logging out:
+
+```sh
+source ~/.config/plasma-workspace/env/customtray-qml.sh
+plasmawindowed dev.hermar.customtray
+```
+
+### Replace overlapping System Tray entries
+
+**Control Tray** replaces the Power/Battery, Brightness/Night Light, and Vault
+applets, while leaving Audio, Network, Bluetooth, Notifications, and app tray
+icons to the default **System Tray**:
+
+1. Right-click **System Tray** -> **Configure System Tray...** -> **Entries**.
+2. Set **Brightness and Color**, **Power and Battery**, and **Vaults** to **Disabled**.
+
+### Reload after code changes
+
+After the first login, you do not need to log out again to load code edits:
+
+```sh
+./scripts/check.sh
+cmake --build build --target install-local
+systemctl --user restart plasma-plasmashell.service
+```
 
 For packaging, use `cmake --install build --prefix <prefix>` or stage with
 `DESTDIR`. This installs the plasmoid and QML module under that prefix.
