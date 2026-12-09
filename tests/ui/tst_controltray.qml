@@ -8,6 +8,77 @@ Item {
     height: 520
 
     QtObject {
+        id: fakeAudio
+        property bool available: false
+        property bool outputAvailable: false
+        property string outputName: ""
+        property string outputDescription: ""
+        property int outputVolume: 0
+        property bool outputMuted: false
+        property bool micAvailable: false
+        property string micName: ""
+        property string micDescription: ""
+        property int micVolume: 0
+        property bool micMuted: false
+        property var outputs: []
+        property var inputs: []
+        property var calls: []
+
+        function setOutputVolume(volume) {
+            calls = [...calls, ["setOutputVolume", volume]]
+            outputVolume = Math.max(0, Math.min(100, volume))
+        }
+
+        function stepOutputVolume(steps) {
+            calls = [...calls, ["stepOutputVolume", steps]]
+            outputVolume = Math.max(0, Math.min(100, outputVolume + steps * 5))
+        }
+
+        function toggleOutputMute() {
+            calls = [...calls, ["toggleOutputMute"]]
+            outputMuted = !outputMuted
+        }
+
+        function setMicVolume(volume) {
+            calls = [...calls, ["setMicVolume", volume]]
+            micVolume = Math.max(0, Math.min(100, volume))
+        }
+
+        function toggleMicMute() {
+            calls = [...calls, ["toggleMicMute"]]
+            micMuted = !micMuted
+        }
+
+        function setSinkVolume(name, volume) {
+            calls = [...calls, ["setSinkVolume", name, volume]]
+        }
+
+        function setSinkMute(name, muted) {
+            calls = [...calls, ["setSinkMute", name, muted]]
+        }
+
+        function setDefaultSink(name) {
+            calls = [...calls, ["setDefaultSink", name]]
+            outputs = outputs.map(d => Object.assign({}, d, { isDefault: d.name === name }))
+            outputName = name
+        }
+
+        function setSourceVolume(name, volume) {
+            calls = [...calls, ["setSourceVolume", name, volume]]
+        }
+
+        function setSourceMute(name, muted) {
+            calls = [...calls, ["setSourceMute", name, muted]]
+        }
+
+        function setDefaultSource(name) {
+            calls = [...calls, ["setDefaultSource", name]]
+            inputs = inputs.map(d => Object.assign({}, d, { isDefault: d.name === name }))
+            micName = name
+        }
+    }
+
+    QtObject {
         id: fakeBattery
         property bool available: true
         property int percentage: 64
@@ -108,14 +179,56 @@ Item {
         function openVaultInFileManager(device) { requests.push(["fileManager", device]) }
     }
 
+    QtObject {
+        id: fakeNetwork
+        property bool available: false
+        property bool wifiEnabled: true
+        property bool wifiHardwareEnabled: true
+        property bool connected: false
+        property bool connecting: false
+        property string activeSsid: ""
+        property string iconName: "network-wireless-disconnected-symbolic"
+        property bool hasHotspotProfile: false
+        property bool hotspotActive: false
+        property var accessPoints: []
+        property var commands: []
+
+        function setWifiEnabled(enabled) {
+            wifiEnabled = enabled
+            commands.push(["setWifiEnabled", enabled])
+        }
+        function toggleWifi() {
+            wifiEnabled = !wifiEnabled
+            commands.push(["toggleWifi", wifiEnabled])
+        }
+        function connectSaved(profilePath, apPath) {
+            commands.push(["connectSaved", profilePath, apPath])
+        }
+        function connectWithPassphrase(apPath, passphrase) {
+            commands.push(["connectWithPassphrase", apPath, passphrase])
+        }
+        function disconnectActive() {
+            commands.push(["disconnectActive"])
+        }
+        function toggleHotspot() {
+            hotspotActive = !hotspotActive
+            commands.push(["toggleHotspot"])
+        }
+        function requestScan() {
+            commands.push(["requestScan"])
+        }
+    }
+
     Tray.CompactStrip {
         id: strip
+        audio: fakeAudio
         battery: fakeBattery
         bluetooth: fakeBluetooth
         brightness: fakeBrightness
         nightLight: fakeNightLight
         powerProfile: fakePowerProfile
         vault: fakeVault
+        network: fakeNetwork
         activeSubView: popup.activeSubView
         onExpansionRequested: value => expanded = value
         onSubViewRequested: subView => popup.activeSubView = subView
@@ -124,12 +237,14 @@ Item {
     Tray.ExpandedPopup {
         id: popup
         y: strip.height
+        audio: fakeAudio
         battery: fakeBattery
         bluetooth: fakeBluetooth
         brightness: fakeBrightness
         nightLight: fakeNightLight
         powerProfile: fakePowerProfile
         vault: fakeVault
+        network: fakeNetwork
         visible: strip.expanded
         onSubViewRequested: subView => activeSubView = subView
     }
@@ -145,6 +260,20 @@ Item {
         when: windowShown
 
         function init() {
+            fakeAudio.available = false
+            fakeAudio.outputAvailable = false
+            fakeAudio.outputName = ""
+            fakeAudio.outputDescription = ""
+            fakeAudio.outputVolume = 0
+            fakeAudio.outputMuted = false
+            fakeAudio.micAvailable = false
+            fakeAudio.micName = ""
+            fakeAudio.micDescription = ""
+            fakeAudio.micVolume = 0
+            fakeAudio.micMuted = false
+            fakeAudio.outputs = []
+            fakeAudio.inputs = []
+            fakeAudio.calls = []
             fakeBattery.available = true
             fakeBattery.percentage = 64
             fakeBattery.charging = false
@@ -178,6 +307,17 @@ Item {
             fakeVault.hasOpenVaults = false
             fakeVault.entries = []
             fakeVault.requests = []
+            fakeNetwork.available = false
+            fakeNetwork.wifiEnabled = true
+            fakeNetwork.wifiHardwareEnabled = true
+            fakeNetwork.connected = false
+            fakeNetwork.connecting = false
+            fakeNetwork.activeSsid = ""
+            fakeNetwork.iconName = "network-wireless-disconnected-symbolic"
+            fakeNetwork.hasHotspotProfile = false
+            fakeNetwork.hotspotActive = false
+            fakeNetwork.accessPoints = []
+            fakeNetwork.commands = []
             strip.expanded = false
             strip.vertical = false
             popup.activeSubView = ""
@@ -809,6 +949,217 @@ Item {
 
             mouseClick(findChild(popup, "bluetoothSubViewButton"))
             compare(popup.activeSubView, "bluetooth")
+        }
+
+        function test_networkStripRoutingSplitTileAndHotspot() {
+            fakeNetwork.available = true
+            fakeNetwork.connected = true
+            fakeNetwork.activeSsid = "HomeWifi"
+            fakeNetwork.iconName = "network-wireless-signal-excellent-symbolic"
+
+            const stripBtn = findChild(strip, "networkButton")
+            verify(stripBtn && stripBtn.visible)
+            mouseClick(stripBtn)
+            verify(strip.expanded)
+            compare(popup.activeSubView, "network")
+            const subView = findChild(popup, "networkSubView")
+            verify(subView && subView.visible)
+
+            mouseClick(findChild(subView, "backButton"))
+            compare(popup.activeSubView, "")
+            waitForRendering(popup)
+
+            // Home split Wi-Fi tile: icon toggles Wi-Fi, label/chevron opens Network Sub-View
+            const toggleBtn = findChild(popup, "networkToggleButton")
+            const subViewBtn = findChild(popup, "networkSubViewButton")
+            tryVerify(() => toggleBtn && toggleBtn.visible && toggleBtn.width > 0)
+            verify(subViewBtn && subViewBtn.visible && subViewBtn.width > 0)
+            compare(findChild(popup, "networkStatus").text, "HomeWifi")
+
+            mouseClick(toggleBtn)
+            compare(fakeNetwork.commands, [["toggleWifi", false]])
+            mouseClick(subViewBtn)
+            compare(popup.activeSubView, "network")
+            mouseClick(findChild(popup, "backButton"))
+
+            // Hotspot tile: opens KCM when no AP profile exists, toggles when one exists
+            const hotspotTile = findChild(popup, "hotspotTile")
+            verify(hotspotTile && hotspotTile.visible)
+            mouseClick(hotspotTile)
+            compare(settingsSpy.count, 1)
+            compare(settingsSpy.signalArguments[0][0], "kcm_networkmanagement")
+
+            fakeNetwork.hasHotspotProfile = true
+            mouseClick(hotspotTile)
+            compare(fakeNetwork.commands[1], ["toggleHotspot"])
+            verify(fakeNetwork.hotspotActive)
+        }
+
+        function test_networkSubViewActions() {
+            fakeNetwork.available = true
+            fakeNetwork.connected = true
+            fakeNetwork.activeSsid = "Cafe"
+            fakeNetwork.accessPoints = [
+                { ssid: "Cafe", apPath: "/ap/1", strength: 80, security: "psk", saved: true, profilePath: "/conn/1", active: true },
+                { ssid: "Home", apPath: "/ap/2", strength: 70, security: "psk", saved: true, profilePath: "/conn/2", active: false },
+                { ssid: "Guest", apPath: "/ap/3", strength: 60, security: "sae", saved: false, profilePath: "", active: false },
+                { ssid: "Corp", apPath: "/ap/4", strength: 50, security: "enterprise", saved: false, profilePath: "", active: false },
+            ]
+
+            strip.expanded = true
+            popup.activeSubView = "network"
+            const subView = findChild(popup, "networkSubView")
+            verify(subView && subView.visible)
+
+            const rows = findChild(subView, "apRepeater")
+            verify(rows)
+            compare(rows.count, 4)
+
+            // Active -> disconnect
+            mouseClick(findChild(rows.itemAt(0), "apRow"))
+            compare(fakeNetwork.commands[0], ["disconnectActive"])
+
+            // Saved -> one-click connect
+            mouseClick(findChild(rows.itemAt(1), "apRow"))
+            compare(fakeNetwork.commands[1], ["connectSaved", "/conn/2", "/ap/2"])
+
+            // Unsaved WPA/SAE -> inline passphrase
+            const guestItem = rows.itemAt(2)
+            verify(!findChild(guestItem, "passphraseRow").visible)
+            mouseClick(findChild(guestItem, "apRow"))
+            verify(findChild(guestItem, "passphraseRow").visible)
+            const field = findChild(guestItem, "passphraseField")
+            field.text = "hunter2"
+            mouseClick(findChild(guestItem, "connectPassphraseButton"))
+            compare(fakeNetwork.commands[2], ["connectWithPassphrase", "/ap/3", "hunter2"])
+
+            // Enterprise (802.1X) -> KCM
+            mouseClick(findChild(rows.itemAt(3), "apRow"))
+            compare(settingsSpy.count, 1)
+            compare(settingsSpy.signalArguments[0][0], "kcm_networkmanagement")
+
+            // Hidden Network & Network Settings -> KCM
+            mouseClick(findChild(subView, "hiddenNetworkButton"))
+            compare(settingsSpy.count, 2)
+            mouseClick(findChild(subView, "networkSettingsButton"))
+            compare(settingsSpy.count, 3)
+
+            // Master Wi-Fi switch
+            const wifiSwitch = findChild(subView, "wifiSwitch")
+            mouseClick(wifiSwitch)
+            compare(fakeNetwork.commands[3], ["setWifiEnabled", false])
+        }
+
+        function test_audioStripSpeakerClickScrollAndMiddleClick() {
+            verify(!findChild(strip, "audioButton").visible)
+
+            fakeAudio.available = true
+            fakeAudio.outputAvailable = true
+            fakeAudio.outputName = "alsa_output.speakers"
+            fakeAudio.outputDescription = "Speakers"
+            fakeAudio.outputVolume = 50
+            fakeAudio.outputMuted = false
+            fakeAudio.outputs = [
+                { name: "alsa_output.speakers", description: "Speakers", volume: 50, muted: false, isDefault: true }
+            ]
+
+            const button = findChild(strip, "audioButton")
+            const icon = findChild(strip, "audioIndicatorIcon")
+            verify(button && button.visible)
+            compare(icon.source, "audio-volume-medium-symbolic")
+
+            // Wheel scroll steps output volume without opening popup
+            mouseWheel(button, button.width / 2, button.height / 2, 0, 120)
+            verify(!popup.visible)
+            compare(fakeAudio.calls, [["stepOutputVolume", 1]])
+
+            // Middle click toggles output mute without opening popup
+            mouseClick(button, button.width / 2, button.height / 2, Qt.MiddleButton)
+            verify(!popup.visible)
+            verify(fakeAudio.outputMuted)
+            compare(icon.source, "audio-volume-muted-symbolic")
+
+            // Left click opens Audio Sub-View on Outputs tab
+            mouseClick(button)
+            verify(popup.visible)
+            compare(popup.activeSubView, "audio")
+            const subView = findChild(popup, "audioSubView")
+            verify(subView && subView.visible)
+            verify(findChild(subView, "outputsTab").checked)
+            verify(!findChild(subView, "inputsTab").checked)
+        }
+
+        function test_audioHomeSlidersAndAudioSubViewTabsAndSettings() {
+            fakeAudio.available = true
+            fakeAudio.outputAvailable = true
+            fakeAudio.outputName = "alsa_output.speakers"
+            fakeAudio.outputDescription = "Speakers"
+            fakeAudio.outputVolume = 40
+            fakeAudio.outputMuted = false
+            fakeAudio.micAvailable = true
+            fakeAudio.micName = "alsa_input.mic"
+            fakeAudio.micDescription = "Built-in Mic"
+            fakeAudio.micVolume = 25
+            fakeAudio.micMuted = false
+            fakeAudio.outputs = [
+                { name: "alsa_output.speakers", description: "Speakers", volume: 40, muted: false, isDefault: true },
+                { name: "bluez_output.headphones", description: "Headphones", volume: 70, muted: false, isDefault: false }
+            ]
+            fakeAudio.inputs = [
+                { name: "alsa_input.mic", description: "Built-in Mic", volume: 25, muted: false, isDefault: true },
+                { name: "usb_input.headset", description: "Headset Mic", volume: 80, muted: true, isDefault: false }
+            ]
+
+            strip.expanded = true
+            const section = findChild(popup, "audioSection")
+            verify(section && section.visible)
+            compare(findChild(section, "outputVolumePercentage").text, "40%")
+            compare(findChild(section, "micVolumePercentage").text, "25%")
+
+            const outputSlider = findChild(section, "outputVolumeSlider")
+            const micSlider = findChild(section, "micVolumeSlider")
+            wait(0)
+            mouseClick(outputSlider, outputSlider.width - 1, outputSlider.height / 2)
+            compare(fakeAudio.outputVolume, 100)
+            compare(findChild(section, "outputVolumePercentage").text, "100%")
+
+            mouseClick(findChild(section, "outputMuteButton"))
+            verify(fakeAudio.outputMuted)
+
+            mouseClick(micSlider, 1, micSlider.height / 2)
+            compare(fakeAudio.micVolume, 0)
+            mouseClick(findChild(section, "micMuteButton"))
+            verify(fakeAudio.micMuted)
+
+            // Navigate to Audio Sub-View from Home
+            mouseClick(findChild(section, "audioSubViewButton"))
+            compare(popup.activeSubView, "audio")
+            const subView = findChild(popup, "audioSubView")
+            verify(subView && subView.visible)
+
+            // Outputs tab (default): switch default sink
+            const headphonesRadio = findChild(subView, "outputDefaultRadio1")
+            verify(headphonesRadio && headphonesRadio.visible)
+            compare(headphonesRadio.text, "Headphones")
+            mouseClick(headphonesRadio)
+            compare(fakeAudio.outputName, "bluez_output.headphones")
+
+            // Switch to Inputs tab and switch default source
+            mouseClick(findChild(subView, "inputsTab"))
+            const headsetRadio = findChild(subView, "inputDefaultRadio1")
+            verify(headsetRadio && headsetRadio.visible)
+            compare(headsetRadio.text, "Headset Mic")
+            mouseClick(headsetRadio)
+            compare(fakeAudio.micName, "usb_input.headset")
+
+            // Audio Settings... footer link
+            mouseClick(findChild(subView, "audioSettingsButton"))
+            compare(settingsSpy.count, 1)
+            compare(settingsSpy.signalArguments[0][0], "kcm_pulseaudio")
+
+            // Back button returns to Home
+            mouseClick(findChild(subView, "backButton"))
+            compare(popup.activeSubView, "")
         }
     }
 }

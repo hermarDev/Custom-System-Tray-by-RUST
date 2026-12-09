@@ -20,6 +20,10 @@ PlasmoidItem {
             activeSubView = ""
     }
 
+    AudioController {
+        id: audioController
+    }
+
     BatteryController {
         id: batteryController
     }
@@ -44,13 +48,19 @@ PlasmoidItem {
         id: vaultController
     }
 
+    NetworkController {
+        id: networkController
+    }
+
     compactRepresentation: CompactStrip {
+        audio: audioController
         battery: batteryController
         bluetooth: bluetoothController
         brightness: brightnessController
         nightLight: nightLightController
         powerProfile: powerProfileController
         vault: vaultController
+        network: networkController
         vertical: tray.Plasmoid.formFactor === PlasmaCore.Types.Vertical
         expanded: tray.expanded
         activeSubView: tray.activeSubView
@@ -59,12 +69,14 @@ PlasmoidItem {
     }
 
     fullRepresentation: ExpandedPopup {
+        audio: audioController
         battery: batteryController
         bluetooth: bluetoothController
         brightness: brightnessController
         nightLight: nightLightController
         powerProfile: powerProfileController
         vault: vaultController
+        network: networkController
         activeSubView: tray.activeSubView
         pinned: tray.popupPinned
         onPinnedChanged: tray.popupPinned = pinned

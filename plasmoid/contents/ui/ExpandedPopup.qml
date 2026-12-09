@@ -9,12 +9,14 @@ import org.kde.plasma.components as PlasmaComponents
 Item {
     id: popup
 
+    required property QtObject audio
     required property QtObject battery
     required property QtObject bluetooth
     required property QtObject brightness
     required property QtObject nightLight
     required property QtObject powerProfile
     required property QtObject vault
+    required property QtObject network
     property string activeSubView: ""
     property bool pinned: false
     signal subViewRequested(string subView)
@@ -40,6 +42,18 @@ Item {
                 stackView.push(bluetoothSubViewComponent)
             } else if (stackView.currentItem && stackView.currentItem.objectName !== "bluetoothSubView") {
                 stackView.replace(bluetoothSubViewComponent)
+            }
+        } else if (activeSubView === "network") {
+            if (stackView.depth === 1) {
+                stackView.push(networkSubViewComponent)
+            } else if (stackView.currentItem && stackView.currentItem.objectName !== "networkSubView") {
+                stackView.replace(networkSubViewComponent)
+            }
+        } else if (activeSubView === "audio") {
+            if (stackView.depth === 1) {
+                stackView.push(audioSubViewComponent)
+            } else if (stackView.currentItem && stackView.currentItem.objectName !== "audioSubView") {
+                stackView.replace(audioSubViewComponent)
             }
         } else if (stackView.depth > 1) {
             stackView.pop(null)
@@ -105,7 +119,7 @@ Item {
                 columns: 2
                 columnSpacing: Kirigami.Units.smallSpacing
                 rowSpacing: Kirigami.Units.smallSpacing
-                visible: popup.nightLight.available || popup.bluetooth.available
+                visible: popup.network.available || popup.bluetooth.available || popup.nightLight.available
 
                 RowLayout {
                     id: bluetoothTile
@@ -177,6 +191,137 @@ Item {
                     }
                 }
 
+                RowLayout {
+                    id: networkTile
+                    objectName: "networkTile"
+                    Layout.fillWidth: true
+                    spacing: 1
+                    visible: popup.network.available
+
+                    readonly property bool wifiActive: popup.network.wifiEnabled && popup.network.wifiHardwareEnabled
+
+                    PlasmaComponents.Button {
+                        objectName: "networkToggleButton"
+                        Layout.fillHeight: true
+                        checkable: true
+                        checked: networkTile.wifiActive
+                        enabled: popup.network.wifiHardwareEnabled
+                        icon.name: popup.network.iconName
+                        Accessible.name: qsTr("Toggle Wi-Fi")
+                        onClicked: popup.network.toggleWifi()
+                    }
+
+                    PlasmaComponents.Button {
+                        objectName: "networkSubViewButton"
+                        Layout.fillWidth: true
+                        checkable: true
+                        checked: networkTile.wifiActive
+                        Accessible.name: qsTr("Wi-Fi networks")
+                        Accessible.description: networkStatusLabel.text
+                        onClicked: popup.subViewRequested("network")
+
+                        contentItem: RowLayout {
+                            spacing: Kirigami.Units.smallSpacing
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+
+                                PlasmaComponents.Label {
+                                    Layout.fillWidth: true
+                                    text: qsTr("Wi-Fi")
+                                    font.bold: true
+                                    elide: Text.ElideRight
+                                }
+
+                                PlasmaComponents.Label {
+                                    id: networkStatusLabel
+                                    objectName: "networkStatus"
+                                    Layout.fillWidth: true
+                                    text: {
+                                        if (!popup.network.wifiHardwareEnabled)
+                                            return qsTr("Hardware off")
+                                        if (!popup.network.wifiEnabled)
+                                            return qsTr("Off")
+                                        if (popup.network.hotspotActive)
+                                            return qsTr("Hotspot")
+                                        if (popup.network.connecting)
+                                            return qsTr("Connecting...")
+                                        if (popup.network.connected && popup.network.activeSsid.length > 0)
+                                            return popup.network.activeSsid
+                                        return qsTr("Disconnected")
+                                    }
+                                    color: Kirigami.Theme.disabledTextColor
+                                    elide: Text.ElideRight
+                                }
+                            }
+
+                            Kirigami.Icon {
+                                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                                Layout.preferredHeight: Layout.preferredWidth
+                                source: "go-next-symbolic"
+                                isMask: true
+                            }
+                        }
+                    }
+                }
+
+                PlasmaComponents.Button {
+                    id: hotspotTile
+                    objectName: "hotspotTile"
+                    Layout.fillWidth: true
+                    visible: popup.network.available
+                    checkable: true
+                    checked: popup.network.hotspotActive
+                    enabled: popup.network.wifiHardwareEnabled
+                    Accessible.name: qsTr("Hotspot")
+                    Accessible.description: hotspotStatusLabel.text
+                    onClicked: {
+                        if (popup.network.hasHotspotProfile)
+                            popup.network.toggleHotspot()
+                        else
+                            popup.settingsRequested("kcm_networkmanagement")
+                    }
+
+                    contentItem: RowLayout {
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Kirigami.Icon {
+                            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                            Layout.preferredHeight: Layout.preferredWidth
+                            source: "network-wireless-hotspot-symbolic"
+                            fallback: "network-wireless-symbolic"
+                            isMask: true
+                            color: popup.network.hotspotActive ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+
+                            PlasmaComponents.Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Hotspot")
+                                font.bold: true
+                                elide: Text.ElideRight
+                            }
+
+                            PlasmaComponents.Label {
+                                id: hotspotStatusLabel
+                                objectName: "hotspotStatus"
+                                Layout.fillWidth: true
+                                text: {
+                                    if (popup.network.hotspotActive)
+                                        return qsTr("On")
+                                    return popup.network.hasHotspotProfile ? qsTr("Off") : qsTr("Setup...")
+                                }
+                                color: Kirigami.Theme.disabledTextColor
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
+
                 PlasmaComponents.Button {
                     id: nightLightTile
                     objectName: "nightLightTile"
@@ -229,6 +374,11 @@ Item {
 
             BrightnessSection {
                 brightness: popup.brightness
+            }
+
+            AudioSection {
+                audio: popup.audio
+                onSubViewRequested: subView => popup.subViewRequested(subView)
             }
 
             PlasmaComponents.Button {
@@ -299,12 +449,22 @@ Item {
                 Layout.fillWidth: true
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
-                visible: !popup.battery.available && !popup.bluetooth.available
+                visible: !popup.audio.available && !popup.battery.available && !popup.bluetooth.available
                     && !popup.brightness.available
                     && !popup.nightLight.available && !popup.powerProfile.available
-                    && vaultSection.count === 0
+                    && !popup.network.available && vaultSection.count === 0
                 text: qsTr("No controls available")
             }
+        }
+    }
+
+    Component {
+        id: audioSubViewComponent
+
+        AudioSubView {
+            audio: popup.audio
+            onBackRequested: popup.subViewRequested("")
+            onSettingsRequested: kcm => popup.settingsRequested(kcm)
         }
     }
 
@@ -324,6 +484,16 @@ Item {
 
         BluetoothSubView {
             bluetooth: popup.bluetooth
+            onBackRequested: popup.subViewRequested("")
+            onSettingsRequested: kcm => popup.settingsRequested(kcm)
+        }
+    }
+
+    Component {
+        id: networkSubViewComponent
+
+        NetworkSubView {
+            network: popup.network
             onBackRequested: popup.subViewRequested("")
             onSettingsRequested: kcm => popup.settingsRequested(kcm)
         }

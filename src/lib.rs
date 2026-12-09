@@ -1,4 +1,8 @@
 #[cfg(any(feature = "qt-plugin", test))]
+mod audio;
+#[cfg(feature = "qt-plugin")]
+mod audio_controller;
+#[cfg(any(feature = "qt-plugin", test))]
 mod battery;
 #[cfg(feature = "qt-plugin")]
 mod battery_controller;
@@ -10,6 +14,10 @@ mod bluetooth_controller;
 mod brightness;
 #[cfg(feature = "qt-plugin")]
 mod brightness_controller;
+#[cfg(any(feature = "qt-plugin", test))]
+mod network;
+#[cfg(feature = "qt-plugin")]
+mod network_controller;
 #[cfg(any(feature = "qt-plugin", test))]
 mod night_light;
 #[cfg(feature = "qt-plugin")]

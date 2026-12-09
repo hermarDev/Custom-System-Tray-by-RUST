@@ -8,12 +8,14 @@ import org.kde.plasma.components as PlasmaComponents
 GridLayout {
     id: strip
 
+    required property QtObject audio
     required property QtObject battery
     required property QtObject bluetooth
     required property QtObject brightness
     required property QtObject nightLight
     required property QtObject powerProfile
     required property QtObject vault
+    required property QtObject network
     property bool vertical: false
     property bool expanded: false
     property string activeSubView: ""
@@ -40,6 +42,70 @@ GridLayout {
         } else {
             subViewRequested(target)
             expansionRequested(true)
+        }
+    }
+
+    function audioIconName(): string {
+        if (strip.audio.outputMuted || strip.audio.outputVolume <= 0)
+            return "audio-volume-muted-symbolic"
+        if (strip.audio.outputVolume < 34)
+            return "audio-volume-low-symbolic"
+        if (strip.audio.outputVolume < 67)
+            return "audio-volume-medium-symbolic"
+        return "audio-volume-high-symbolic"
+    }
+
+    PlasmaComponents.ToolButton {
+        id: audioButton
+        objectName: "audioButton"
+        visible: strip.audio.available && strip.audio.outputAvailable
+        focusPolicy: Qt.TabFocus
+        padding: 0
+        leftPadding: strip.vertical ? 0 : Kirigami.Units.smallSpacing
+        rightPadding: leftPadding
+        Accessible.name: strip.audio.outputMuted
+            ? qsTr("Audio muted")
+            : qsTr("Audio %1%").arg(strip.audio.outputVolume)
+        Accessible.checkable: true
+        Accessible.checked: strip.expanded && strip.activeSubView === "audio"
+        onPressed: strip.capturePressState()
+        onClicked: strip.activateTarget("audio")
+
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.NoButton
+            enabled: strip.audio.available && strip.audio.outputAvailable
+
+            property int wheelRemainder: 0
+
+            onEnabledChanged: wheelRemainder = 0
+            onWheel: wheel => {
+                if (wheel.angleDelta.y === 0) {
+                    wheel.accepted = false
+                    return
+                }
+                wheelRemainder += wheel.angleDelta.y
+                const steps = Math.trunc(wheelRemainder / 120)
+                if (steps !== 0) {
+                    wheelRemainder -= steps * 120
+                    strip.audio.stepOutputVolume(steps)
+                }
+            }
+        }
+
+        TapHandler {
+            enabled: strip.audio.available && strip.audio.outputAvailable
+            acceptedButtons: Qt.MiddleButton
+            onTapped: strip.audio.toggleOutputMute()
+        }
+
+        contentItem: StripIcon {
+            objectName: "audioIndicatorIcon"
+            source: strip.audioIconName()
+            fallback: "audio-volume-high-symbolic"
+            color: (strip.expanded && strip.activeSubView === "audio") || strip.audio.outputMuted
+                ? Kirigami.Theme.highlightColor
+                : Kirigami.Theme.textColor
         }
     }
 
@@ -135,6 +201,32 @@ GridLayout {
         visible: strip.vault.available && strip.vault.hasOpenVaults
         source: "plasmavault-symbolic"
         color: Kirigami.Theme.highlightColor
+    }
+
+    PlasmaComponents.ToolButton {
+        id: networkButton
+        objectName: "networkButton"
+        visible: strip.network.available
+        focusPolicy: Qt.TabFocus
+        padding: 0
+        leftPadding: strip.vertical ? 0 : Kirigami.Units.smallSpacing
+        rightPadding: leftPadding
+        Accessible.name: strip.network.connected && strip.network.activeSsid.length > 0
+            ? qsTr("Wi-Fi %1").arg(strip.network.activeSsid)
+            : qsTr("Wi-Fi")
+        Accessible.checkable: true
+        Accessible.checked: strip.expanded && strip.activeSubView === "network"
+        onPressed: strip.capturePressState()
+        onClicked: strip.activateTarget("network")
+
+        contentItem: StripIcon {
+            objectName: "networkIndicatorIcon"
+            source: strip.network.iconName
+            fallback: "network-wireless-symbolic"
+            color: strip.network.connected || strip.network.hotspotActive
+                ? Kirigami.Theme.highlightColor
+                : Kirigami.Theme.textColor
+        }
     }
 
     PlasmaComponents.ToolButton {

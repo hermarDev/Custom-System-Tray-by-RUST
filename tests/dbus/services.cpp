@@ -46,7 +46,8 @@ const QDBusArgument &operator>>(const QDBusArgument &argument, VaultInfo &vault)
 
 const QStringList names = {
     "org.freedesktop.UPower", "org.kde.ScreenBrightness", "org.kde.KWin.NightLight",
-    "org.freedesktop.UPower.PowerProfiles", "org.kde.kded6", "org.bluez"
+    "org.freedesktop.UPower.PowerProfiles", "org.kde.kded6", "org.bluez",
+    "org.freedesktop.NetworkManager"
 };
 
 class Services : public QDBusVirtualObject {
@@ -98,6 +99,49 @@ public:
                     {"Profiles", QVariant::fromValue(profiles)},
                     {"PerformanceDegraded", QString()},
                     {"ActiveProfileHolds", QVariant::fromValue(QList<QVariantMap>{})}
+                };
+            } else if (path == "/org/freedesktop/NetworkManager") {
+                const QList<QDBusObjectPath> devices{QDBusObjectPath("/org/freedesktop/NetworkManager/Devices/3")};
+                const QList<QDBusObjectPath> activeConns{QDBusObjectPath("/org/freedesktop/NetworkManager/ActiveConnection/5")};
+                result = QVariantMap{
+                    {"WirelessEnabled", true},
+                    {"WirelessHardwareEnabled", true},
+                    {"Devices", QVariant::fromValue(devices)},
+                    {"ActiveConnections", QVariant::fromValue(activeConns)}
+                };
+            } else if (path == "/org/freedesktop/NetworkManager/Devices/3") {
+                const QString ifaceArg = message.arguments().value(0).toString();
+                if (ifaceArg == "org.freedesktop.NetworkManager.Device.Wireless") {
+                    result = QVariantMap{
+                        {"ActiveAccessPoint", QVariant::fromValue(QDBusObjectPath("/org/freedesktop/NetworkManager/AccessPoint/1"))}
+                    };
+                } else {
+                    result = QVariantMap{
+                        {"DeviceType", 2u},
+                        {"State", 100u},
+                        {"ActiveConnection", QVariant::fromValue(QDBusObjectPath("/org/freedesktop/NetworkManager/ActiveConnection/5"))}
+                    };
+                }
+            } else if (path == "/org/freedesktop/NetworkManager/AccessPoint/1") {
+                const QByteArray ssid = replacement ? QByteArray("ReplacementWifi") : QByteArray("FirstWifi");
+                result = QVariantMap{
+                    {"Ssid", ssid},
+                    {"Strength", QVariant::fromValue(uchar(level))},
+                    {"Flags", 1u},
+                    {"WpaFlags", 0u},
+                    {"RsnFlags", 256u}
+                };
+            } else if (path == "/org/freedesktop/NetworkManager/AccessPoint/2") {
+                result = QVariantMap{
+                    {"Ssid", QByteArray("OpenCafe")},
+                    {"Strength", QVariant::fromValue(uchar(50))},
+                    {"Flags", 0u},
+                    {"WpaFlags", 0u},
+                    {"RsnFlags", 0u}
+                };
+            } else if (path == "/org/freedesktop/NetworkManager/ActiveConnection/5") {
+                result = QVariantMap{
+                    {"Connection", QVariant::fromValue(QDBusObjectPath("/org/freedesktop/NetworkManager/Settings/1"))}
                 };
             }
         } else if (member == "GetManagedObjects" && path == "/") {
@@ -152,6 +196,29 @@ public:
             added << QVariant::fromValue(QDBusObjectPath(path)) << QVariant::fromValue(addedIfaces);
             connection.send(added);
             return connection.send(message.createReply());
+        } else if (member == "GetAllAccessPoints" && path == "/org/freedesktop/NetworkManager/Devices/3") {
+            const QList<QDBusObjectPath> aps{
+                QDBusObjectPath("/org/freedesktop/NetworkManager/AccessPoint/1"),
+                QDBusObjectPath("/org/freedesktop/NetworkManager/AccessPoint/2")
+            };
+            result = QVariant::fromValue(aps);
+        } else if (member == "ListConnections" && path == "/org/freedesktop/NetworkManager/Settings") {
+            const QList<QDBusObjectPath> conns{
+                QDBusObjectPath("/org/freedesktop/NetworkManager/Settings/1"),
+                QDBusObjectPath("/org/freedesktop/NetworkManager/Settings/2")
+            };
+            result = QVariant::fromValue(conns);
+        } else if (member == "GetSettings" && path == "/org/freedesktop/NetworkManager/Settings/1") {
+            const QByteArray ssid = replacement ? QByteArray("ReplacementWifi") : QByteArray("FirstWifi");
+            QMap<QString, QVariantMap> settings;
+            settings.insert("connection", QVariantMap{{"type", QStringLiteral("802-11-wireless")}});
+            settings.insert("802-11-wireless", QVariantMap{{"ssid", ssid}, {"mode", QStringLiteral("infrastructure")}});
+            result = QVariant::fromValue(settings);
+        } else if (member == "GetSettings" && path == "/org/freedesktop/NetworkManager/Settings/2") {
+            QMap<QString, QVariantMap> settings;
+            settings.insert("connection", QVariantMap{{"type", QStringLiteral("802-11-wireless")}});
+            settings.insert("802-11-wireless", QVariantMap{{"ssid", QByteArray("MyHotspot")}, {"mode", QStringLiteral("ap")}});
+            result = QVariant::fromValue(settings);
         } else if (member == "Get" && path == "/org/kde/ScreenBrightness") {
             result = QVariant::fromValue(QDBusVariant(QStringList{"panel"}));
         } else if (member == "availableDevices" && path == "/modules/plasmavault") {
@@ -165,6 +232,8 @@ public:
             return true;
         }
         if (replacement && ((member == "Set" && path == "/org/freedesktop/UPower/PowerProfiles")
+                            || (member == "Set" && path == "/org/freedesktop/NetworkManager")
+                            || (member == "DeactivateConnection" && path == "/org/freedesktop/NetworkManager")
                             || (member == "closeVault" && path == "/modules/plasmavault")
                             || (member == "Set" && path.startsWith("/org/bluez/"))
                             || (member == "Disconnect" && path.startsWith("/org/bluez/")))) {
@@ -179,11 +248,13 @@ public:
             && path == "/org/freedesktop/UPower/PowerProfiles";
         const bool pendingVault = member == "closeVault" && interface == "org.kde.plasmavault"
             && path == "/modules/plasmavault";
+        const bool pendingNetwork = member == "DeactivateConnection" && interface == "org.freedesktop.NetworkManager"
+            && path == "/org/freedesktop/NetworkManager";
         const bool pendingBattery = member == "GetAll" && interface == "org.freedesktop.DBus.Properties"
             && !pending.isEmpty() && path == "/org/freedesktop/UPower/devices/DisplayDevice";
         const bool pendingBluetooth = member == "Set" && interface == "org.freedesktop.DBus.Properties"
             && path == "/org/bluez/hci1";
-        if (!replacement && (pendingNightLight || pendingBrightness || pendingProfile || pendingVault || pendingBattery || pendingBluetooth)) {
+        if (!replacement && (pendingNightLight || pendingBrightness || pendingProfile || pendingVault || pendingNetwork || pendingBattery || pendingBluetooth)) {
             if (pending.isEmpty()) {
                 // Make Battery start another read while the other controllers have commands pending.
                 auto changed = QDBusMessage::createSignal("/org/freedesktop/UPower/devices/DisplayDevice",
@@ -195,7 +266,7 @@ public:
             const QString key = path + QLatin1Char('.') + member;
             const bool firstCall = !pending.contains(key);
             pending.insert(key);
-            if (firstCall && pending.size() == 6) {
+            if (firstCall && pending.size() == 7) {
                 // Release the names while the original connection still holds the calls open.
                 QTimer::singleShot(0, this, [this] {
                     for (const auto &name : names)
@@ -229,6 +300,7 @@ int main(int argc, char **argv)
     if (argc != 3 || qEnvironmentVariableIsEmpty("DBUS_SESSION_BUS_ADDRESS"))
         qFatal("Run this fixture with dbus-run-session and supply the QML test runner and test directory");
     qDBusRegisterMetaType<QList<QVariantMap>>();
+    qDBusRegisterMetaType<QMap<QString, QVariantMap>>();
     qDBusRegisterMetaType<VaultInfo>();
     qDBusRegisterMetaType<QList<VaultInfo>>();
     qDBusRegisterMetaType<InterfaceMap>();

@@ -5,6 +5,10 @@ import dev.hermar.customtray
 TestCase {
     name: "CompiledPlugin"
 
+    AudioController {
+        id: audio
+    }
+
     BatteryController {
         id: battery
     }
@@ -27,6 +31,37 @@ TestCase {
 
     VaultController {
         id: vault
+    }
+
+    NetworkController {
+        id: network
+    }
+
+    function test_audioControllerIsRegistered() {
+        compare(typeof audio.available, "boolean")
+        compare(typeof audio.outputAvailable, "boolean")
+        compare(typeof audio.outputName, "string")
+        compare(typeof audio.outputDescription, "string")
+        compare(typeof audio.outputVolume, "number")
+        compare(typeof audio.outputMuted, "boolean")
+        compare(typeof audio.micAvailable, "boolean")
+        compare(typeof audio.micName, "string")
+        compare(typeof audio.micDescription, "string")
+        compare(typeof audio.micVolume, "number")
+        compare(typeof audio.micMuted, "boolean")
+        compare(typeof audio.outputs.length, "number")
+        compare(typeof audio.inputs.length, "number")
+        compare(typeof audio.setOutputVolume, "function")
+        compare(typeof audio.stepOutputVolume, "function")
+        compare(typeof audio.toggleOutputMute, "function")
+        compare(typeof audio.setMicVolume, "function")
+        compare(typeof audio.toggleMicMute, "function")
+        compare(typeof audio.setSinkVolume, "function")
+        compare(typeof audio.setSinkMute, "function")
+        compare(typeof audio.setDefaultSink, "function")
+        compare(typeof audio.setSourceVolume, "function")
+        compare(typeof audio.setSourceMute, "function")
+        compare(typeof audio.setDefaultSource, "function")
     }
 
     function test_batteryControllerIsRegistered() {
@@ -85,5 +120,25 @@ TestCase {
         compare(typeof vault.openVault, "function")
         compare(typeof vault.closeVault, "function")
         compare(typeof vault.openVaultInFileManager, "function")
+    }
+
+    function test_networkControllerIsRegistered() {
+        compare(typeof network.available, "boolean")
+        compare(typeof network.wifiEnabled, "boolean")
+        compare(typeof network.wifiHardwareEnabled, "boolean")
+        compare(typeof network.connected, "boolean")
+        compare(typeof network.connecting, "boolean")
+        compare(typeof network.activeSsid, "string")
+        compare(typeof network.iconName, "string")
+        compare(typeof network.hasHotspotProfile, "boolean")
+        compare(typeof network.hotspotActive, "boolean")
+        compare(typeof network.accessPoints.length, "number")
+        compare(typeof network.setWifiEnabled, "function")
+        compare(typeof network.toggleWifi, "function")
+        compare(typeof network.connectSaved, "function")
+        compare(typeof network.connectWithPassphrase, "function")
+        compare(typeof network.disconnectActive, "function")
+        compare(typeof network.toggleHotspot, "function")
+        compare(typeof network.requestScan, "function")
     }
 }
